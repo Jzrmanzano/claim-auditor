@@ -81,7 +81,205 @@ NEEDS_CITATION = re.compile(
 # Common words that tell a Filipino sentence or source from an English one.
 FILIPINO_WORDS = set("ang ng mga sa na ay ito iyon kanilang nila niya hindi mas para ayon kay kina si ni sina nina nang "
                      "dahil kung upang rin lamang lang naman pa ba po ating atin natin kami tayo sila siya".split())
-ENGLISH_WORDS = set("the of and to in is that for with was were are this these by from as on than which".split())
+ENGLISH_WORDS = set("the of and to in is that for with was were are this these by from as on than which a an it its be "
+                    "been has have had their they who or not".split())
+# Filipino words common in theses, with their English equivalents, to find the passage of an English
+# source that a Filipino sentence means (or the reverse). Each line: a root or a whole word, then English words.
+FILIPINO_ENGLISH = """
+aral: student students learner learners study studies lesson lessons learning
+pag-aaral: study studies research
+paaralan: school schools
+eskwelahan: school schools
+estudyante: student students
+bata: child children kid kids learner learners pupil pupils
+anak: child children son daughter
+guro: teacher teachers faculty
+punong-guro: principal principals
+prinsipal: principal principals
+magulang: parent parents
+pamilya: family families household households
+tahanan: home homes household
+bahay: home homes house houses household
+komunidad: community communities
+pamayanan: community communities
+pamahalaan: government
+gobyerno: government
+lungsod: city cities
+lalawigan: province provinces provincial
+probinsya: province provinces provincial
+bayan: town towns municipality municipal
+barangay: barangay barangays village villages
+magsasaka: farmer farmers
+saka: farm farming farmer farmers
+sakahan: farm farms
+palay: rice palay
+bigas: rice
+ani: harvest yield yields
+binhi: seed seeds
+abono: fertilizer fertilizers
+pataba: fertilizer fertilizers
+tanim: plant planted planting crop crops
+lupa: land soil
+presyo: price prices
+gastos: cost costs expense expenses spending
+halaga: cost costs value amount
+pera: money
+pondo: fund funds funding budget
+badyet: budget
+trabaho: work job jobs employment
+hanapbuhay: livelihood income
+hirap: poverty poor difficulty difficult hardship
+kahirapan: poverty
+basa: read reading reader readers
+pagbasa: reading
+sulat: write writing written
+aklat: book books
+libro: book books
+wika: language languages
+salita: word words speak speaking
+unawa: comprehension understanding understand
+intindi: comprehension understanding understand
+sanay: skill skills training trained proficiency
+kasanayan: skill skills proficiency
+marka: grade grades score scores mark
+iskor: score scores
+pagsusulit: test tests exam exams examination assessment
+eksamen: exam exams examination
+turo: teach teaching instruction taught
+tuto: learn learning learned
+pagkatuto: learning
+alam: knowledge know
+kaalaman: knowledge
+klase: class classes
+silid-aralan: classroom classrooms
+kurikulum: curriculum
+modyul: module modules
+programa: program programs
+interbensyon: intervention interventions
+proyekto: project projects
+saliksik: research
+pananaliksik: research study
+mananaliksik: researcher researchers
+datos: data
+resulta: result results finding findings
+kinalabasan: outcome outcomes result results
+epekto: effect effects impact
+dahilan: reason reasons cause
+sanhi: cause causes
+bunga: result outcome effect
+taas: increase increased rise higher high
+mataas: high higher
+baba: decrease decreased decline lower low
+mababa: low lower
+laki: large larger greater big
+malaki: large larger greater big bigger
+liit: small smaller
+maliit: small smaller
+dami: number many most
+marami: many most
+karamihan: most majority
+kaunti: few little
+konti: few little
+lahat: all every
+bahagdan: percent percentage
+porsyento: percent percentage
+bilang: number count
+antas: level levels
+kalidad: quality
+lusog: health healthy
+kalusugan: health
+sakit: illness disease sick
+nutrisyon: nutrition
+kain: food eat eating meal meals
+pagkain: food meal meals
+gutom: hunger hungry
+tubig: water
+kuryente: electricity
+kompyuter: computer computers
+selpon: phone phones mobile
+teknolohiya: technology
+oras: hour hours
+araw: day days daily
+linggo: week weeks weekly
+buwan: month months monthly
+taon: year years annual
+edad: age
+kabataan: youth young
+matanda: old older elderly adult adults
+babae: female women woman girl girls
+lalaki: male men man boy boys
+kasarian: gender sex
+tulong: help support assistance
+suporta: support
+pagbabago: change changes
+kulang: lack shortage insufficient
+kakulangan: lack shortage
+problema: problem problems
+suliranin: problem problems issue issues
+hamon: challenge challenges
+hadlang: barrier barriers obstacle
+solusyon: solution solutions
+patakaran: policy policies rule rules
+batas: law laws
+kagawaran: department
+ahensya: agency
+pinuno: leader leaders
+payo: advice adviser
+tagapayo: adviser advisers
+lahok: participant participants participate
+kalahok: participant participants respondent respondents
+tugon: response respondent respondents
+sarbey: survey
+panayam: interview interviews
+tanong: question questions questionnaire
+talatanungan: questionnaire
+masid: observation observe observed
+obserbasyon: observation
+pagkakaiba: difference differences different
+ugnay: relationship relation correlation association
+kaugnayan: relationship correlation
+makabuluhan: significant significantly
+positibo: positive
+negatibo: negative
+dalas: frequency frequent often
+madalas: often frequent frequently
+gamit: device devices tool tools
+dalo: attendance attend
+liban: absence absent absences
+tigil: dropout stop
+hinto: dropout stop
+pasa: pass passed passing
+bagsak: fail failed failure
+tagumpay: success achievement
+kakayahan: ability abilities capacity
+ganap: performance
+pagganap: performance
+unlad: improve improved improvement progress development gain gains growth
+ekonomiya: economy economic
+negosyo: business businesses
+produkto: product products
+bagyo: typhoon typhoons storm
+baha: flood floods flooding
+panahon: weather season period
+klima: climate
+init: heat hot temperature
+ulan: rain rainfall
+patunay: prove proved proof evidence
+tuklas: discover discovered discovery
+sukat: measure measured measurement
+suri: analysis analyze analyzed examine examined
+ulat: report reported reports
+layunin: objective objectives aim purpose
+paraan: method methods way
+pamamaraan: method methods methodology procedure
+populasyon: population
+sampol: sample samples
+pakinabang: benefit benefits
+"""
+# Affixes stripped to find a word's root: "binabasahan" -> "basa", "pinakamataas" -> "mataas".
+FILIPINO_PREFIXES = ("pinaka", "ipinag", "ipina", "ikina", "nakaka", "makaka", "pinag", "magka", "nagka", "pagka",
+                     "maki", "naki", "paki", "ipag", "maka", "naka", "taga", "mang", "nang", "pang", "mag", "nag",
+                     "pag", "pam", "pan", "ma", "na", "pa", "ka", "i")
 STOPWORDS = set("""a an and are as at be been being but by can could did do does for from had has have he her his how i if in
 into is it its may might more most must not of on or our over she should so such than that the their them then there these
 they this those through to under up upon was we were what when where which while who will with would also however thus
@@ -90,6 +288,14 @@ according use used using one two three among based between within without each o
 
 
 # ---------------------------------------------------------------- text helpers
+
+def word_list(text):
+    out = {}
+    for line in text.strip().split("\n"):
+        root, _, english = line.partition(":")
+        out[root.strip()] = sorted({stem(w) for w in english.split()})
+    return out
+
 
 def norm(text):
     """Folded, lower case, one space, plain quotes and dashes: for quote and figure matching."""
@@ -112,14 +318,67 @@ def terms(text):
     return [stem(w) for w in re.findall(r"[a-z][a-z'-]{2,}", norm(text)) if w not in STOPWORDS]
 
 
+FIL_EN = word_list(FILIPINO_ENGLISH)  # {Filipino root: [English stems]}
+
+
+def strip_affixes(word):
+    """The words left after taking one affix off a Filipino word: a prefix, a suffix, the infix
+    -in- or -um-, or a repeated first syllable."""
+    out = [word.split("-", 1)[1]] if "-" in word else []  # "mag-aaral" -> "aaral"
+    out += [word[len(p):].lstrip("-") for p in FILIPINO_PREFIXES if word.startswith(p)]
+    out += [word[:-len(x)] for x in ("han", "hin", "an", "in", "ng") if word.endswith(x)]  # "batang" -> "bata"
+    if len(word) > 4 and word[0] not in "aeiou" and word[1:3] in ("in", "um"):
+        out.append(word[0] + word[3:])  # "binasa" -> "basa", "kumain" -> "kain"
+    if word[:2] in ("in", "um") and word[2:3] in ("a", "e", "i", "o", "u"):
+        out.append(word[2:])  # "inunlad" -> "unlad"
+    m = re.match(r"([^aeiou-]?[aeiou])\1", word)
+    if m:
+        out.append(word[len(m.group(1)):])  # "babasa" -> "basa", "aaral" -> "aral"
+    return [w for w in out if len(w) >= 3]
+
+
+def filipino_root(word):
+    """The word list's entry for a Filipino word, found through up to four affixes, or None."""
+    if word in FIL_EN:
+        return word
+    seen, todo = {word}, [word]
+    for _ in range(4):
+        found = []
+        for w in todo:
+            for root in strip_affixes(w):
+                if root in FIL_EN:
+                    return root
+                if root not in seen:
+                    seen.add(root)
+                    found.append(root)
+        todo = found
+    return None
+
+
+def english_terms(text):
+    """terms(), with each Filipino word in the word list put into English: to compare a Filipino
+    sentence with an English source, or the reverse."""
+    out = []
+    for w in re.findall(r"[a-z][a-z'-]{2,}", norm(text)):
+        if w in STOPWORDS or w in FILIPINO_WORDS:
+            continue
+        root = filipino_root(w)
+        out += FIL_EN[root] if root else [stem(w)]
+    return out
+
+
 def language(text):
     """"Filipino" or "English", by their common words; None if the text has too few of either."""
     words = re.findall(r"[a-z]+", text.lower())
     fil = sum(w in FILIPINO_WORDS for w in words)
     eng = sum(w in ENGLISH_WORDS for w in words)
-    if fil + eng < 3:
-        return None
-    return "Filipino" if fil > eng else "English"
+    if fil + eng >= 3:
+        return "Filipino" if fil > eng else "English"
+    if eng and not fil:  # a short sentence: "Learners with their own books scored higher."
+        return "English"
+    if fil >= 2 and not eng:
+        return "Filipino"
+    return None
 
 
 def numbers_in(text):
@@ -343,30 +602,6 @@ def page_refs(text):
     return out
 
 
-def year_letter(entry):
-    """The letter after the year in a reference entry, "" if none: "Garcia, L. (2021b)" -> "b"."""
-    m = re.search(r"(?<!\d)%s([a-z])\b" % re.escape(entry.year or "-"), entry.text[:300])
-    return m.group(1) if m else ""
-
-
-def short(entry):
-    """The authors and year of an entry, with its letter: "Garcia, L (2021b)"."""
-    letter = year_letter(entry)
-    return entry.short().replace("(%s)" % entry.year, "(%s%s)" % (entry.year, letter), 1) if letter else entry.short()
-
-
-def cited_letters(sentence, display, year):
-    """The letters after the year in an author's citations in a sentence: {"a", "b"} for
-    "Garcia (2021a)" and "(Garcia, 2021a, 2021b)"."""
-    name = display.split(" (")[0].split()[0]
-    letters = set()
-    for m in re.finditer(r"\b%s\b" % re.escape(name), sentence):
-        tail = sentence[m.end(): m.end() + 80]
-        end = re.search(r"[;)]", tail)
-        letters.update(re.findall(r"(?<!\d)%s([a-z])\b" % year, tail[:end.start() if end else len(tail)]))
-    return letters
-
-
 def find_claims(body_lines, entries, numbered):
     chunks = draft_chunks(body_lines)
     _, aliases = refs.author_date_citations([(loc, text) for loc, text, _ in chunks])
@@ -389,12 +624,18 @@ def find_claims(body_lines, entries, numbered):
                         continue
                     seen.add((key, year))
                     keys = [key] + [aliases[a] for a in aliases if refs.name_key(a) == key]
-                    same = [e for e in entries if any(k in e.keys for k in keys) and e.year and refs.base_year(e.year) == year]
+                    base = refs.base_year(year)
+                    same_year = [e for e in entries if any(k in e.keys for k in keys) and e.year and refs.base_year(e.year) == base]
                     abbr = display.split(" (")[0].split()[-1]
-                    if not same:  # "DepEd", "CHED", "DOH": an abbreviation of an organization in the list
-                        same = [e for e in entries if e.year and refs.base_year(e.year) == year and abbreviates(abbr, e.authors)]
+                    if not same_year:  # "DepEd", "CHED", "DOH": an abbreviation of an organization in the list
+                        same_year = [e for e in entries if e.year and refs.base_year(e.year) == base and abbreviates(abbr, e.authors)]
+                    # "Garcia (2021b)" means the 2021b entry; "Garcia (2021)" with 2021a and 2021b listed is unclear.
+                    same = refs.pick_year(same_year, year)
                     differs = None
-                    if not same:
+                    if same_year and not same:
+                        differs = "; ".join(e.short() for e in same_year)
+                        candidates += same_year
+                    elif not same:
                         # "Santos (2018)" with only "Santos, J. (2019)" listed: a wrong year, not a missing source.
                         # Only the first author counts, so "Cruz (2018)" is not taken for "Reyes & Cruz (2021)".
                         other = [e for k, e in first_authors if k in keys or abbreviates(abbr, e.authors)]
@@ -402,18 +643,6 @@ def find_claims(body_lines, entries, numbered):
                             differs = "; ".join(sorted({e.short() for e in other}))
                             candidates += other
                             same = other if len(other) == 1 else []  # several: which one is unclear
-                    if len(same) > 1 and year.isdigit():  # several works by this author in this year
-                        lettered = {year_letter(e): e for e in same}
-                        letters = cited_letters(sentence, display, year)
-                        if letters and letters <= set(lettered):  # "Garcia (2021a)", "(Garcia, 2021a, 2021b)"
-                            for letter in sorted(letters):
-                                labels.append((display.replace(year, year + letter, 1), lettered[letter], None))
-                                candidates.append(lettered[letter])
-                            continue
-                        if "" not in lettered:  # "Garcia (2021)" with 2021a and 2021b listed: which one is unclear
-                            candidates += same
-                            labels.append((display, None, "; ".join(short(e) for e in same)))
-                            continue
                     candidates += same
                     labels.append((display, same[0] if len(same) == 1 else (same or [None])[0], differs))
             if labels:
@@ -484,6 +713,7 @@ class Source:
         self.head_names = refs.author_keys(own)  # runs of whole words, to find an author's name
         self.head_abbrs = {w for w in re.findall(r"[^\W\d_]+", own)  # "DepEd", "DOH", as written
                            if re.fullmatch(r"[A-Z][A-Za-z]{1,9}", w) and sum(ch.isupper() for ch in w) >= 2}
+        self._english = None  # the passages' words in English, built on first use
         self.df = {}
         self.passage_terms = []
         for _, p in self.passages:
@@ -502,6 +732,17 @@ class Source:
         if a[1] and b[1] and a[0] == b[0]:
             return "%spp. %s–%s" % (a[0], a[2], b[2])
         return "%s to %s" % (first, last)
+
+    def english_index(self):
+        """The passages' words with Filipino words put into English, and how many passages have each."""
+        if self._english is None:
+            sets = [set(english_terms(p)) for _, p in self.passages]
+            df = {}
+            for t in sets:
+                for w in t:
+                    df[w] = df.get(w, 0) + 1
+            self._english = (sets, df)
+        return self._english
 
     def printed(self, start, end):
         """The printed page numbers self.full[start:end] is on; empty if the source has none
@@ -774,13 +1015,19 @@ def resolve(entry, label, sources, manual, cache):
 # ---------------------------------------------------------------- evidence
 
 def top_passages(claim, src, k):
-    want = set(terms(CITATION_TEXT.sub(" ", claim.sentence)))
+    text = CITATION_TEXT.sub(" ", claim.sentence)
+    if claim.language and src.language and claim.language != src.language:
+        # A Filipino sentence and an English source, or the reverse: compare them in English.
+        want = set(english_terms(text))
+        passage_terms, df = src.english_index()
+    else:
+        want, passage_terms, df = set(terms(text)), src.passage_terms, src.df
     if not want or not src.passages:
         return []
     n = len(src.passages)
     scored = []
-    for i, have in enumerate(src.passage_terms):
-        score = sum(math.log(1 + n / src.df[w]) for w in want & have)
+    for i, have in enumerate(passage_terms):
+        score = sum(math.log(1 + n / df[w]) for w in want & have)
         scored.append((score, i))
     for value in claim.numbers:
         pat = number_pattern(value)
@@ -897,8 +1144,9 @@ def source_checks(c, src, top):
     """The evidence lines for one claim against one source file."""
     out = []
     if c.language and src.language and c.language != src.language:
-        out.append("  - Language: the sentence is in %s and the source in %s, so the passages below, found by shared "
-                   "words, may miss. Search the source for the %s words for the claim's key terms, and its figures."
+        out.append("  - Language: the sentence is in %s and the source in %s. The passages below were found through a "
+                   "short Filipino-English word list and may miss: search the source for the %s words for the claim's "
+                   "key terms, and its figures."
                    % (c.language, src.language, src.language))
     for q in c.quotes:
         out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src, c.cited_page(q))))

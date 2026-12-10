@@ -165,7 +165,7 @@ Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR`
 
 **I fixed my draft. Can it check again?** Yes: run `/audit` again on the revised draft. It writes `audit-2.md` next to the first report, with a **Since the last audit** section: which problems are fixed, which are still there, and any new ones, each with its old and new claim number. Sentences you didn't change keep their earlier verdicts.
 
-**My draft is in Filipino and my sources are in English.** That works. It judges the meaning, not the words, and searches an English source in English for a Filipino sentence's key terms.
+**My draft is in Filipino and my sources are in English.** That works. A word list of common thesis terms (magulang, pagbasa, mag-aaral, ...) matches a Filipino sentence to the right passage of an English source, and the reverse. The agent judges the meaning, not the words, and searches the source in its own language before calling anything `NOT-FOUND`.
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
 

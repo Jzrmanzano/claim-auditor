@@ -394,14 +394,24 @@ test('a sentence in another language than its source, and pages with no text, ar
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sources'));
   fs.writeFileSync(path.join(dir, 'sources', 'pascual-2021.md'), ['# Reading at home', '', 'Liza Pascual (2021)', '',
-    '[p. 61 · PDF page 1]', '', 'Learners whose parents read to them at home gained more than the others in the study.', '',
-    '[p. 62 · PDF page 2]', '', '(No text on this page. It may be scanned or a picture: check it in the PDF.)', ''].join('\n'));
+    '[p. 61 · PDF page 1]', '', 'This study involved 64 Grade 4 learners from two public schools in Laoag City.', '',
+    '[p. 62 · PDF page 2]', '', '(No text on this page. It may be scanned or a picture: check it in the PDF.)', '',
+    '[p. 68 · PDF page 3]', '', 'Learners whose parents read to them at home gained more than the others in the study.', '',
+    '[p. 70 · PDF page 4]', '', 'Teachers reported that the module was easy to follow.', ''].join('\n'));
+  fs.writeFileSync(path.join(dir, 'sources', 'ramirez-2020.md'), ['# Pagbasa sa Ilocos Sur', '', 'Ana Ramirez (2020)', '',
+    '[p. 33 · PDF page 1]', '', 'Lumahok sa pag-aaral ang 210 mag-aaral mula sa apat na paaralan.', '',
+    '[p. 34 · PDF page 2]', '', 'Mas mataas ang marka sa pagbasa ng mga mag-aaral na may sariling aklat sa bahay.', ''].join('\n'));
   fs.writeFileSync(path.join(dir, 'draft.md'), ['# Kabanata 2', '',
     'Mas malaki ang inunlad ng mga batang binabasahan ng kanilang mga magulang sa bahay (Pascual, 2021).',
-    'Learners whose parents read to them at home gained more (Pascual, 2021).', '',
-    '# Sanggunian', '', 'Pascual, L. (2021). Reading at home. Journal.', ''].join('\n'));
+    'Learners whose parents read to them at home gained more (Pascual, 2021).',
+    'Learners with their own books at home had higher reading scores (Ramirez, 2020).', '',
+    '# Sanggunian', '', 'Pascual, L. (2021). Reading at home. Journal.', '', 'Ramirez, A. (2020). Pagbasa sa Ilocos Sur. Journal.', ''].join('\n'));
   const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
-  assert.match(block(out, 'A1'), /Language: the sentence is in Filipino and the source in English/);
+  // Filipino sentence, English source, and the reverse: the passage it means comes first, through the word list.
+  assert.match(block(out, 'A1'), /Language: the sentence is in Filipino and the source in English\. The passages below were found through a short Filipino-English word list/);
+  assert.match(block(out, 'A1'), /Source file: `pascual-2021\.md`[^\n]*\r?\n(?:  - (?!p\.)[^\n]*\r?\n)*  - p\. 68 \(match/);
+  assert.match(block(out, 'A3'), /Language: the sentence is in English and the source in Filipino/);
+  assert.match(block(out, 'A3'), /Source file: `ramirez-2020\.md`[^\n]*\r?\n(?:  - (?!p\.)[^\n]*\r?\n)*  - p\. 34 \(match/);
   assert.doesNotMatch(block(out, 'A2'), /Language:/);
   assert.match(block(out, 'A2'), /Pages with no text \(scanned, or pictures\): p\. 62\. The claim may be on them\./);
   assert.match(out, /## Source files with pages that have no text \(scanned, or pictures\)\r?\n\r?\n- `pascual-2021\.md`: p\. 62/);
