@@ -32,7 +32,7 @@ Claim Auditor opens the source first.
 | 🔢 **Checks quotes and figures word for word** | A script finds each quote and figure in the source and gives the page, or the closest wording when it is not there. |
 | ⚖️ **Catches overstated findings** | "Proved" for "suggests", a cause from a correlation, "every university" from one campus. |
 | ✂️ **Flags copied wording** | A long run of the source's words without quotation marks is flagged even when it is cited. |
-| 🇵🇭 **Built for local theses** | Handles "as cited in", DepEd, CHED and DOH abbreviations, local journals and theses, and drafts in English, Filipino or Taglish. |
+| 🇵🇭 **Built for local theses** | Handles "as cited in" and "na sinipi sa", "at iba pa", DepEd, CHED and DOH abbreviations, local journals and theses, and drafts in English, Filipino or Taglish. |
 | 🧾 **Tells you what it could not check** | A source with no file is listed as `UNCHECKED`, never guessed from memory. |
 
 ## See it in action
@@ -118,7 +118,7 @@ The script does the matching. The agent only reads the evidence, so a long chapt
 | `UNCHECKED` | No file for the source. Not a judgment. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
-Flags: `SECONDARY` for "as cited in" citations, `COPIED` for unquoted copied wording.
+Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `COPIED` for unquoted copied wording.
 
 ## FAQ
 

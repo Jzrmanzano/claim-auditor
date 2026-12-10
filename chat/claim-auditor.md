@@ -56,7 +56,7 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
 Add these flags to any verdict when they apply:
-- `SECONDARY`: an "as cited in" citation. You can only check that the citing source says it. Tell the student that panels often ask for the original, and to read and cite it if they can get it.
+- `SECONDARY`: an "as cited in" (or "na sinipi sa", "binanggit ni") citation. You can only check that the citing source says it. Tell the student that panels often ask for the original, and to read and cite it if they can get it.
 - `COPIED`: the script found a long run of the source's words without quotation marks. Even with a citation, many schools treat this as plagiarism: the student should quote it or rewrite it in their own words.
 
 **Fix first** order: `MISREPRESENTED`, `QUOTE-MISMATCH`, `NOT-IN-REFERENCES`, `COPIED`, `OVERSTATED`, `NOT-FOUND`, `PARTIAL`. Within a verdict, claims the conclusion or the statement of the problem rely on come first.

@@ -36,11 +36,12 @@ SOURCE_TYPES = (".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm")
 MARKER = refs.MARKER
 HEADING = refs.HEADING
 ABBREV = re.compile(r"\b(?:et al|e\.g|i\.e|vs|pp|p|Dr|Mr|Ms|Mrs|No|Nos|Fig|Figs|cf|St|Sta|Vol|ed|eds|Jr|Sr|Inc|Co|Ltd)\.|\b[A-Z]\.")
-SENTENCE_END = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+(?=[\"“(\[]?[A-Z0-9])")
+SENTENCE_GAP = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+")
+PARTICLE = re.compile(refs.PARTICLE)
 QUOTE = re.compile(r"[\"“]([^\"“”]{12,600}?)[\"”]")
 NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s?%| percent)?(?![\w])")
 CITATION_TEXT = re.compile(r"\([^()]*\b(?:1[5-9]\d\d|20\d\d|n\.\s?d)[^()]*\)|\[\d[\d,\s–—-]*\]")
-SECONDARY = re.compile(r"\b(?:as cited in|cited in|as quoted in|in [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\))", re.I)
+SECONDARY = re.compile(r"%s|\bin [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\)" % refs.CITED_IN.pattern, re.I)
 NEEDS_CITATION = re.compile(
     r"\b(?:studies (?:show|have shown|found|reveal)|research (?:shows|has shown|suggests|indicates)|according to|"
     r"experts? (?:say|agree|believe)|it (?:has been|was) (?:found|reported|shown)|statistics show|data (?:from|show)|"
@@ -97,9 +98,26 @@ def number_pattern(value):
     return re.compile(r"(?<![\w.])%s(?!\d)" % body)
 
 
+def starts_sentence(piece):
+    """A sentence starts with a capital (in any script), a figure, or a name like "dela Cruz"."""
+    s = piece.lstrip("\"“([")
+    if not s:
+        return False
+    if s[0].isdigit() or (s[0].isalpha() and not s[0].islower()):
+        return True
+    m = PARTICLE.match(s)
+    return bool(m) and s[m.end():m.end() + 1].isupper()
+
+
 def split_sentences(text):
     protected = ABBREV.sub(lambda m: m.group(0).replace(".", "\x00"), text)
-    return [s.replace("\x00", ".").strip() for s in SENTENCE_END.split(protected) if s.strip()]
+    out = []
+    for piece in SENTENCE_GAP.split(protected):
+        if out and not starts_sentence(piece):
+            out[-1] += " " + piece  # "approx. half": lower case after a full stop is not a new sentence
+        else:
+            out.append(piece)
+    return [s.replace("\x00", ".").strip() for s in out if s.strip()]
 
 
 def trim(text, limit):

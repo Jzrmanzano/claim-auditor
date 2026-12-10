@@ -112,6 +112,40 @@ test('organization abbreviations match their full names', { skip: !PY && 'no Pyt
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
 
+test('Filipino and non-Latin citations resolve to their references', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Kabanata 2', '',
+    'Mas gusto ng mga estudyante ang online (Reyes at iba pa, 2021).',
+    'Pumayag ang mga guro (Mendoza, 2020, na sinipi sa Garcia, 2020).',
+    'Bumilis ang proseso. dela Cruz (2020) studied enrollment in Ilocos.',
+    'Иванов (2015) reported lower costs. The same held in Beijing (王小明, 2018).',
+    'Ávila (2019) disagreed (Reyes at Cruz, 2021).', '',
+    '# References', '',
+    'Ávila, R. (2019). Desacuerdo.', '',
+    'dela Cruz, J. (2020). Enrollment in Ilocos.', '',
+    'Garcia, A. (2020). Teachers.', '',
+    'Reyes, A., & Cruz, B. (2021). Online enrollment.', '',
+    'Иванов, И. И. (2015). Затраты.', '',
+    '王小明. (2018). 标题.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.doesNotMatch(out, /not in the reference list/i);
+  // "at iba pa" is "et al."
+  assert.match(block(out, 'A1'), /Reyes \(2021\)\*\* → Reyes, A\., & Cruz, B\. \(2021\)/);
+  // "na sinipi sa" is "as cited in": only the citing source is checked.
+  assert.match(block(out, 'A2'), /Secondary citation/);
+  assert.match(block(out, 'A2'), /Garcia \(2020\)\*\* → Garcia, A\. \(2020\)/);
+  assert.doesNotMatch(block(out, 'A2'), /\*\*Mendoza/);
+  // A sentence that starts with "dela Cruz" is a sentence of its own.
+  assert.match(block(out, 'A3'), /^## A3 · .*\r?\n\r?\n> dela Cruz \(2020\) studied/);
+  // Names in Cyrillic and Chinese, and an accented capital that starts a sentence.
+  assert.match(block(out, 'A4'), /Иванов \(2015\)\*\* → Иванов, И\. И\. \(2015\)/);
+  assert.match(block(out, 'A5'), /王小明 \(2018\)\*\* → 王小明\. \(2018\)/);
+  assert.match(block(out, 'A6'), /Ávila \(2019\)\*\* → Ávila, R\./);
+  assert.match(block(out, 'A6'), /Reyes \(2021\)\*\* → Reyes, A\., & Cruz, B\./);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
