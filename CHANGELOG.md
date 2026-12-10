@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **References never cited.** Entries in the reference list that no citation in the draft points to are listed. With `--part`, the whole draft is searched, so a reference cited in another chapter is not listed.
+- **The wrong page in a citation.** A quote or figure found on another page than the citation gives ("(p. 86)", "[3, p. 15]") is marked **not on the cited page**, with the page where it is. Years are not checked this way.
+
+### Fixed
+
+- **Two works by one author in one year.** "Garcia (2021b)" was checked against Garcia (2021a), the first entry, and "(Garcia, 2021a, 2021b)" counted as one citation. Each letter now goes to its own entry, and "Garcia (2021)" with both listed is reported as a year to fix.
+
 ## 0.3.0 (2026-12-10)
 
 ### Added

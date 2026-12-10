@@ -407,6 +407,67 @@ test('a sentence in another language than its source, and pages with no text, ar
   assert.match(out, /## Source files with pages that have no text \(scanned, or pictures\)\r?\n\r?\n- `pascual-2021\.md`: p\. 62/);
 });
 
+test('a quote or figure on another page than the citation gives is pointed out', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'agustin-2018.md'), ['# Hybrid rice', '', 'Pedro Agustin, 2018', '',
+    '[p. 81 · PDF page 1]', '', 'The high cost of hybrid seed was the main barrier to adoption, mentioned by 71% of non-adopters in 2016.', '',
+    '[p. 83 · PDF page 2]', '', 'Access to credit from cooperatives made it more likely that a farmer would', '',
+    '[p. 84 · PDF page 3]', '', 'try hybrid seed. Yields rose by 18.4% in 2016.', ''].join('\n'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), ['# Chapter 2', '',
+    'Agustin (2018) wrote that "the high cost of hybrid seed was the main barrier to adoption" (p. 86).',
+    'Agustin (2018) noted that "access to credit from cooperatives made it more likely that a farmer would try hybrid seed" (pp. 83-4).',
+    'Cost was the main barrier for 71% of non-adopters (Agustin, 2018, p. 84).',
+    'Yields rose by 18.4% in 2016 (Agustin, 2018, p. 84).', '',
+    '# References', '', 'Agustin, P. (2018). Hybrid rice. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /found word for word, p\. 81, \*\*not on the cited page\*\*: the citation gives p\. 86/);
+  assert.match(block(out, 'A2'), /found word for word, pp\. 83–84\r?\n/);
+  assert.match(block(out, 'A3'), /Figures: 71%: p\. 81 \(\*\*not on the cited page\*\*: the citation gives p\. 84\)/);
+  assert.match(block(out, 'A4'), /Figures: 18\.4%: p\. 84; 2016: p\. 81, p\. 84\r?\n/);
+});
+
+test('references never cited in the draft are listed, searching every chapter', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  const split = path.join(dir, 'draft');
+  fs.mkdirSync(split);
+  fs.writeFileSync(path.join(split, '01-chapter-1.md'), '# Chapter 1\n\nEnrollment is slow in many schools (Cruz, 2020).\n');
+  fs.writeFileSync(path.join(split, '02-chapter-2.md'), '# Chapter 2\n\nOnline enrollment saves time (Santos, 2019). Garcia (2021a) agreed.\n');
+  fs.writeFileSync(path.join(split, '03-references.md'), ['# References', '',
+    'Cruz, M. (2020). Slow enrollment. Journal.', '', 'Garcia, L. (2021a). Online systems. Journal.', '',
+    'Garcia, L. (2021b). Registrars at work. Journal.', '', 'Reyes, A. (2018). Paper records. Journal.', '',
+    'Santos, J. (2019). Online enrollment. Journal.', ''].join('\n'));
+  const out = claims([split, '--sources', path.join(dir, 'sources'), '--part', '02']);
+  const listed = out.split('## In the reference list but never cited in the draft')[1].split('\n## ')[0];
+  assert.match(listed, /Searched the whole draft\. If the draft is one chapter of a thesis, these may be cited in another chapter\./);
+  assert.match(listed, /- Garcia, L\. \(2021b\)/);
+  assert.match(listed, /- Reyes, A\. \(2018\)/);
+  assert.doesNotMatch(listed, /Cruz|Santos|2021a/);
+
+  fs.writeFileSync(path.join(dir, 'ieee.md'), ['# Related Work', '', 'QR attendance is fast [1, p. 5], and apps help [2].', '',
+    '# References', '', '[1] A. Dela Rosa, "QR attendance," 2021.', '', '[2] B. Torres, "Campus apps," 2022.', '',
+    '[3] C. Navarro, "Unused work," 2020.', ''].join('\n'));
+  const ieee = claims([path.join(dir, 'ieee.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(ieee, /never cited in the draft[\s\S]*- \[3\] C\. Navarro/);
+  assert.doesNotMatch(ieee.split('never cited in the draft')[1].split('\n## ')[0], /Dela Rosa|Torres/);
+  assert.doesNotMatch(claims([path.join(SAMPLE, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]), /never cited in the draft/);
+});
+
+test('two works by one author in one year: 2021a and 2021b go to their own entries', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), ['# Chapter 2', '',
+    'Online systems help (Garcia, 2021b). Both studies agree (Garcia, 2021a, 2021b). Garcia (2021) said so.', '',
+    '# References', '', 'Garcia, L. (2021a). Online systems. Journal.', '', 'Garcia, L. (2021b). Registrars at work. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /\*\*Garcia \(2021b\)\*\* → Garcia, L\. \(2021b\)/);
+  assert.doesNotMatch(block(out, 'A1'), /2021a/);
+  assert.match(block(out, 'A2'), /\*\*Garcia \(2021a\)\*\* → Garcia, L\. \(2021a\)[\s\S]*\*\*Garcia \(2021b\)\*\* → Garcia, L\. \(2021b\)/);
+  assert.match(block(out, 'A3'), /\*\*Year differs\*\*: the reference list has Garcia, L \(2021a\); Garcia, L \(2021b\)\. Several works by this author: fix the year/);
+  assert.doesNotMatch(out, /never cited in the draft/);
+});
+
 const EVAL = require(path.join(ROOT, 'eval', 'score.js'));
 
 test('eval: every gold verdict points to one claim, and every claim has one', { skip: !PY && 'no Python' }, () => {
