@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2 (2026-12-10)
+
+### Added
+
+- **Filipino sentences find their English passages.** A Filipino sentence citing an English source (or an English sentence citing a Filipino one) used to share no words with it, so the evidence often showed no passage at all. A word list of about 190 common thesis terms, with a stripper for Filipino affixes ("binabasahan" → basa → read, "batang" → bata → child, learner), now matches them. It is used only when the sentence and the source are in different languages, so other matches are unchanged. A short English sentence is also recognized as English more often.
+
+### Changed
+
+- **`refs.py` keeps the letter after a year** ("2021b"), the same fix as in PanelReady, which shares the file. Claim Auditor's own workaround from 0.3.1 is gone; citations resolve as before.
+
 ## 0.3.1 (2026-12-10)
 
 ### Added

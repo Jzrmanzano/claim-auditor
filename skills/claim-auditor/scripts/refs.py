@@ -112,8 +112,26 @@ def base_year(year):
     return "n.d." if year.startswith("n") else year[:4]
 
 
+def cited_year(year):
+    """A year as cited, with its letter: "2021b", "2021", "n.d."."""
+    year = year.strip().lower()
+    return "n.d." if year.startswith("n") else year[:5]
+
+
 def split_years(text):
-    return [base_year(y) for y in re.split(r"\s*,\s*", text.strip()) if y.strip()]
+    """The years in "2019, 2021b": ["2019", "2021b"]."""
+    return [cited_year(y) for y in re.split(r"\s*,\s*", text.strip()) if y.strip()]
+
+
+def pick_year(entries, year):
+    """Which of an author's entries from the cited year's base year the citation means. "2021b"
+    means the 2021b entry; "2021" means the 2021 entry. With 2021a and 2021b listed, "2021" and
+    "2021c" are unclear: none."""
+    letter = year[4:5] if year[:4].isdigit() else ""
+    if letter:
+        exact = [e for e in entries if e.letter == letter]
+        return exact or (entries if len(entries) == 1 and not entries[0].letter else [])
+    return [e for e in entries if not e.letter] or (entries if len(entries) == 1 else [])
 
 
 # ---------------------------------------------------------------- reading
@@ -192,6 +210,9 @@ class Entry:
         else:  # Harvard: the authors 2019. Title
             b = YEAR_BARE.search(body)
             self.year, authors = (years[0] if years else None), (body[:b.start()] if b else body[:80])
+        # "b" in "Garcia, L. (2021b)": one of several works by the same author that year
+        letter = re.match(r"\((?:1[5-9]\d\d|20\d\d)([a-z])", m.group(0)) if m else None
+        self.letter = letter.group(1) if letter else ""
         self.keys = author_keys(authors)
         self.authors = authors.strip(" .,")
         self.cited = False
@@ -202,7 +223,7 @@ class Entry:
     def short(self):
         """"Mendoza, L., Ramos, P. (2020)": the authors and year, for a year that differs."""
         authors = self.authors if len(self.authors) <= 40 else self.authors[:37].rstrip() + "..."
-        return "%s (%s)" % (authors, self.year or "no year")
+        return "%s (%s%s)" % (authors, self.year or "no year", self.letter)
 
 
 def entries(ref_lines):
@@ -415,7 +436,8 @@ def report(text, year, refs_text=None):
     for (key, y), w in works.items():
         keys = [key] + [aliases[a] for a in aliases if name_key(a) == key]
         named = [e for e in refs if any(k in e.keys for k in keys)]
-        same = [e for e in named if e.year and base_year(e.year) == y]
+        same_year = [e for e in named if e.year and base_year(e.year) == base_year(y)]
+        same = pick_year(same_year, y)
         for e in same:
             e.cited = True
         where = ", ".join(w["locs"][:4]) + (" and %d more" % (len(w["locs"]) - 4) if len(w["locs"]) > 4 else "")
@@ -423,8 +445,9 @@ def report(text, year, refs_text=None):
             missing.append("%s  %s  \"%s\"" % (w["display"], where, w["snip"]))
         elif not same:
             differs.append("%s  %s  -- the references have: %s" % (w["display"], where, "; ".join(sorted({e.short() for e in named}))))
-            if len(named) == 1:  # plainly the same work: reported here, so not again as never cited
-                named[0].cited = True
+            # Plainly the same work, or "Garcia (2021)" for 2021a and 2021b: reported here, so not again as never cited
+            for e in same_year or (named if len(named) == 1 else []):
+                e.cited = True
     out.append("Citations: author-date. %d sources cited in the text, %d references listed." % (len(works), len(refs)))
     out.append("")
     out += listing("Cited in the text but not in the references (check each snippet: a place or a law followed by a year can read like a citation)", missing)
