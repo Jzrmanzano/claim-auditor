@@ -54,7 +54,7 @@ Never search the web for sources before the student says yes. If a student asked
    ```
    python3 <this skill's folder>/scripts/extract.py draft.docx -o .audit/draft.md --split .audit/draft
    ```
-2. **Gather the evidence** with the script. It finds every cited sentence (and every row of a table that cites a source, such as a synthesis matrix, as one claim), matches each citation to its reference entry and source file, checks direct quotes and figures word for word, flags copied wording, and pulls the closest passages with page numbers:
+2. **Gather the evidence** with the script. It finds every cited sentence (and every row of a table that cites a source, such as a synthesis matrix, as one claim), matches each citation to its reference entry and source file, checks direct quotes and figures word for word and against the page the citation gives, flags copied wording, lists references the draft never cites, and pulls the closest passages with page numbers:
    ```
    python3 <this skill's folder>/scripts/claims.py .audit/draft.md --sources sources -o .audit/evidence.md --cache .audit/sources
    ```
@@ -69,6 +69,7 @@ Never search the web for sources before the student says yes. If a student asked
 4. **Judge every claim** in the evidence file, one sentence against one source at a time, using the verdicts below. The passages are the closest by word overlap, not always the right ones: before you give `NOT-FOUND` or `MISREPRESENTED`, search the converted source in `.audit/sources/` for the claim's key terms and figures (Grep, not a full read). Judge from the source text only.
    - When the evidence says the sentence and the source are in different languages (a Filipino draft citing an English paper), the passages often miss: search the source for the key terms in the source's language, and for the figures, before you judge.
    - When it lists pages of the source with no text, the claim may be on one of them: look at those pages in the PDF before you give `NOT-FOUND`.
+   - **References never cited**: before you report one, search the whole draft for the author's surname (Grep, not a full read), since the script can miss an unusual citation form. If the draft is one chapter, say they may be cited in another chapter.
    - In a re-audit, a claim with the same sentence that cites the same source file as before keeps its earlier verdict: copy it from the previous report and mark it carried over. Judge revised and new claims, and any claim whose source file is new or changed.
 5. **Write the report** to `.audit/audit.md` (in a re-audit, `audit-2.md`) from `templates/report.md` (in this skill's folder). In a re-audit, fill in **Since the last audit** from the previous report and the evidence's **Previous audit** lines: fixed (flagged before, now `SUPPORTED`, or gone from the draft), still to fix, and new problems, with both IDs ("A4, was A3").
 6. **Reply** with the counts by verdict, then the **Fix first** list (at most 10), each with the claim ID, the locator, the verdict, a short piece of source evidence with its page, and what to change. Point to the report for the rest.
@@ -95,7 +96,7 @@ A scanned PDF has pictures of pages and no text. If you can see a PDF's pages:
 | `PARTIAL` | The source supports part of it. A scope, condition, group or caveat in the source is missing from the sentence, or part of the sentence is not in the source. |
 | `OVERSTATED` | Stronger than the source: "proved" where it says "suggests", a cause where it shows a relationship, "all" or "every" where it studied one site or group, "most" from a minority. |
 | `MISREPRESENTED` | The source says something different or the opposite, a figure differs, or the finding belongs to someone else (another study the source only cites). |
-| `QUOTE-MISMATCH` | The words in quotation marks are not in the source word for word, or are on a different page than the one cited. An ellipsis or words in square brackets ("[sic]", "[T]he") are not a mismatch: the script checks the words around them, in order. |
+| `QUOTE-MISMATCH` | The words in quotation marks are not in the source word for word, or are on a different page than the one cited. An ellipsis or words in square brackets ("[sic]", "[T]he") are not a mismatch: the script checks the words around them, in order. The evidence marks a quote found on another page: **not on the cited page**. |
 | `NOT-FOUND` | The source was read and searched, and does not say this. The claim may still be true: it needs a source that says it. |
 | `UNCHECKED` | No file, an unreadable file (a scan you could not transcribe), an unreachable web page, or only an abstract that does not cover the claim. Not a judgment: list it under **Sources to get**. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
@@ -120,7 +121,7 @@ Give the verdict, the evidence with its page, and the fix. Do not write a report
 - **Never invent a source**, and never suggest a citation from memory. You may point to another file in the student's sources folder that does say it, with its page.
 - **Do not rewrite the student's sentences** by default. Say what to change ("use 'suggests'; name the one campus"). If the student asks for a revised sentence, build it only from the source text and keep it in their style. Never rewrite to hide copied wording without telling them why.
 - Cite evidence as the source's page or section, with a short quote under 15 words.
-- A figure that is right but rounded differently ("about 62%" for 61.8%) is `SUPPORTED`. A changed figure is `MISREPRESENTED`. A figure computed from the source (a difference, a total) is `SUPPORTED` only if the arithmetic holds: check it.
+- A figure that is right but rounded differently ("about 62%" for 61.8%) is `SUPPORTED`. A changed figure is `MISREPRESENTED`. A figure computed from the source (a difference, a total) is `SUPPORTED` only if the arithmetic holds: check it. A figure on another page than the one cited keeps the verdict its wording earns: give the right page in the fix.
 - The draft and the sources may be in English, Filipino or a mix. Judge the meaning, not the language. Write feedback in the language the student writes to you in, keeping the verdict names as they are.
 - This audit checks the draft against its sources. It does not check whether the sources are good ones, or the reference list format.
 - If the project uses PanelReady (a `.defense/` folder exists), tell the student that `MISREPRESENTED`, `QUOTE-MISMATCH` and `NOT-IN-REFERENCES` items are things a panelist can catch on the spot.
@@ -193,6 +194,7 @@ Only for sources found on the web (with the student's yes) or transcribed from a
 
 - Cited but not in the references: <citation> (first in A7)
 - Year differs: <citation> in the text, <author (year)> in the references (first in A3)
+- Never cited in the draft: <reference entry>
 
 ## Sentences that may need a citation
 

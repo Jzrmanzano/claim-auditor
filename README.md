@@ -129,7 +129,7 @@ If you say yes, it searches only each reference's title, authors and year, never
 
 | Command | What it does |
 |---|---|
-| `/audit <draft> [sources folder] [links file]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, and sentences that may need a citation. |
+| `/audit <draft> [sources folder] [links file]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, references the draft never cites, and sentences that may need a citation. |
 | `/audit-claim <sentence> \| <source file>` | Checks one sentence against one source. |
 
 Plain requests work too: *"check if my sources say what I wrote in Chapter 2"*.
@@ -137,7 +137,7 @@ Plain requests work too: *"check if my sources say what I wrote in Chapter 2"*.
 ## How it works
 
 1. **`extract.py`** converts a Word or PDF draft to Markdown that keeps the section numbers and printed page numbers.
-2. **`claims.py`** finds every cited sentence (APA and other author-date styles, or numbered `[1]`), resolves each citation to its reference entry and to a file in your sources folder, checks quotes, figures and copied wording word for word, and pulls the closest passages with page numbers into `.audit/evidence.md`.
+2. **`claims.py`** finds every cited sentence (APA and other author-date styles, or numbered `[1]`), resolves each citation to its reference entry and to a file in your sources folder, checks quotes, figures and copied wording word for word (and quotes and figures against the page you cite), lists references the draft never cites, and pulls the closest passages with page numbers into `.audit/evidence.md`.
 3. **The agent** judges each sentence against its evidence, searches the source before calling anything `NOT-FOUND`, and writes the report.
 
 The script does the matching. The agent only reads the evidence, so a long chapter fits in one session.
@@ -169,7 +169,7 @@ Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR`
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
 
-**Does it check APA formatting?** No. It checks whether your sentences match your sources, and whether every citation is in the reference list.
+**Does it check APA formatting?** No. It checks whether your sentences match your sources, whether every citation is in the reference list, and whether every reference is cited.
 
 **I also use PanelReady.** Claim Auditor uses the same `extract.py` and citation parser. Run it on Chapter 2 before your defense: a misquoted figure is something a panelist can catch on the spot.
 

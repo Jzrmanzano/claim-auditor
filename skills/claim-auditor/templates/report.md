@@ -59,6 +59,7 @@ Only for sources found on the web (with the student's yes) or transcribed from a
 
 - Cited but not in the references: <citation> (first in A7)
 - Year differs: <citation> in the text, <author (year)> in the references (first in A3)
+- Never cited in the draft: <reference entry>
 
 ## Sentences that may need a citation
 

@@ -15,7 +15,9 @@ For each sentence with a citation, and each table row with one (a synthesis matr
   - direct quotes: found word for word in the source (with the page, across page breaks and around
     an ellipsis or [brackets]), or the closest match
   - figures in the sentence: the pages of the source that contain them
+  - for both, whether that is the page the citation gives ("(p. 86)", "[3, p. 15]")
   - the top passages of the source by word overlap, with page locators
+At the top it lists the reference entries that no citation in the whole draft points to.
 It does not judge whether the source supports the sentence: the agent does that from the file.
 A sources map (--map) fixes a match the script gets wrong, one line per source, and can give a
 link for a source with no file yet (keep it next to the draft, not in the sources folder):
@@ -307,6 +309,62 @@ class Claim:
         self.quotes = [q for q in quotations(sentence) if len(q.split()) >= 4]
         self.numbers = numbers_in(sentence)
         self.language = language(CITATION_TEXT.sub(" ", sentence))
+        self.page_refs = page_refs(sentence)
+        self.candidates = []  # every reference entry a citation in it may mean
+
+    def cited_page(self, quote=None):
+        """The page reference for a quote: the nearest one after it (APA puts the page after the
+        quote), else the nearest before it. Without a quote, all of the sentence's page references.
+        (text, {pages}), or None if the sentence gives no page."""
+        if not self.page_refs:
+            return None
+        if quote is None:
+            return "; ".join(t for _, t, _ in self.page_refs), set().union(*(p for _, t, p in self.page_refs))
+        at = self.sentence.find(quote)
+        after = [r for r in self.page_refs if r[0] >= at + len(quote)]
+        pos, text, pages = after[0] if after else self.page_refs[-1]
+        return text, pages
+
+
+def page_refs(text):
+    """The page references in a sentence, with where they start: [(position, "pp. 15-16", {"15", "16"})].
+    "pp. 115-16" means 115 to 116."""
+    out = []
+    for m in PAGE_REF.finditer(text):
+        nums = re.findall(r"\d+", m.group(0))
+        pages = set(nums)
+        if len(nums) == 2:
+            a, b = nums
+            if len(b) < len(a):
+                b = a[:len(a) - len(b)] + b
+            if 0 <= int(b) - int(a) <= 50:
+                pages = {str(n) for n in range(int(a), int(b) + 1)}
+        out.append((m.start(), m.group(0), pages))
+    return out
+
+
+def year_letter(entry):
+    """The letter after the year in a reference entry, "" if none: "Garcia, L. (2021b)" -> "b"."""
+    m = re.search(r"(?<!\d)%s([a-z])\b" % re.escape(entry.year or "-"), entry.text[:300])
+    return m.group(1) if m else ""
+
+
+def short(entry):
+    """The authors and year of an entry, with its letter: "Garcia, L (2021b)"."""
+    letter = year_letter(entry)
+    return entry.short().replace("(%s)" % entry.year, "(%s%s)" % (entry.year, letter), 1) if letter else entry.short()
+
+
+def cited_letters(sentence, display, year):
+    """The letters after the year in an author's citations in a sentence: {"a", "b"} for
+    "Garcia (2021a)" and "(Garcia, 2021a, 2021b)"."""
+    name = display.split(" (")[0].split()[0]
+    letters = set()
+    for m in re.finditer(r"\b%s\b" % re.escape(name), sentence):
+        tail = sentence[m.end(): m.end() + 80]
+        end = re.search(r"[;)]", tail)
+        letters.update(re.findall(r"(?<!\d)%s([a-z])\b" % year, tail[:end.start() if end else len(tail)]))
+    return letters
 
 
 def find_claims(body_lines, entries, numbered):
@@ -317,10 +375,11 @@ def find_claims(body_lines, entries, numbered):
     claims, uncited = [], []
     for loc, text, row in chunks:
         for sentence in [text] if row else split_sentences(text):
-            labels = []
+            labels, candidates = [], []
             if numbered:
                 for n in sorted(refs.numbered_citations([(loc, sentence)])):
                     labels.append(("[%d]" % n, by_number.get(n), None))
+                    candidates += [by_number[n]] if n in by_number else []
             else:
                 found, local = refs.author_date_citations([(loc, sentence)])
                 aliases.update(local)
@@ -341,11 +400,26 @@ def find_claims(body_lines, entries, numbered):
                         other = [e for k, e in first_authors if k in keys or abbreviates(abbr, e.authors)]
                         if other:
                             differs = "; ".join(sorted({e.short() for e in other}))
+                            candidates += other
                             same = other if len(other) == 1 else []  # several: which one is unclear
+                    if len(same) > 1 and year.isdigit():  # several works by this author in this year
+                        lettered = {year_letter(e): e for e in same}
+                        letters = cited_letters(sentence, display, year)
+                        if letters and letters <= set(lettered):  # "Garcia (2021a)", "(Garcia, 2021a, 2021b)"
+                            for letter in sorted(letters):
+                                labels.append((display.replace(year, year + letter, 1), lettered[letter], None))
+                                candidates.append(lettered[letter])
+                            continue
+                        if "" not in lettered:  # "Garcia (2021)" with 2021a and 2021b listed: which one is unclear
+                            candidates += same
+                            labels.append((display, None, "; ".join(short(e) for e in same)))
+                            continue
+                    candidates += same
                     labels.append((display, same[0] if len(same) == 1 else (same or [None])[0], differs))
             if labels:
                 claim = Claim("A%d" % (len(claims) + 1), loc, sentence)
                 claim.cites = labels
+                claim.candidates = candidates
                 claims.append(claim)
             elif NEEDS_CITATION.search(sentence):
                 uncited.append((loc, sentence))
@@ -428,6 +502,13 @@ class Source:
         if a[1] and b[1] and a[0] == b[0]:
             return "%spp. %s–%s" % (a[0], a[2], b[2])
         return "%s to %s" % (first, last)
+
+    def printed(self, start, end):
+        """The printed page numbers self.full[start:end] is on; empty if the source has none
+        (a PDF page count is not a printed page number)."""
+        i = bisect.bisect_right(self.starts, start) - 1
+        j = bisect.bisect_right(self.starts, max(start, end - 1)) - 1
+        return {self.pages[k][0][3:] for k in range(i, j + 1) if self.pages[k][0].startswith("p. ")}
 
     def longest_run(self, words, least=1):
         """The longest run of words that the source has in the same order, ignoring punctuation:
@@ -741,9 +822,17 @@ def closest(q, src):
     return size / len(words), src.locate(start, end), src.full[a: b if b > 0 else len(src.full)]
 
 
-def quote_check(quote, src):
+def page_note(found, cited):
+    """A note when a quote or figure is not on the page the citation gives."""
+    if found and cited and not found & cited[1]:
+        return "**not on the cited page**: the citation gives %s" % cited[0]
+    return ""
+
+
+def quote_check(quote, src, cited=None):
     """A quotation against the source: word for word, across page breaks, and around an ellipsis
-    or words in square brackets, which the writer may leave out or add."""
+    or words in square brackets, which the writer may leave out or add. cited is the page the
+    citation gives, as Claim.cited_page returns it."""
     parts = [p.strip(" .,;:") for p in OMISSION.split(norm(quote))]
     parts = [p for p in parts if p]
     if not parts:
@@ -751,7 +840,8 @@ def quote_check(quote, src):
     span = find_in_order(parts, src.full)
     if span:
         how = " (the words around the ellipsis or square brackets, in order)" if len(parts) > 1 else ""
-        return "found word for word%s, %s" % (how, src.locate(*span))
+        note = page_note(src.printed(*span), cited)
+        return "found word for word%s, %s%s" % (how, src.locate(*span), ", " + note if note else "")
     missing = [p for p in parts if p not in src.full]
     if len(parts) > 1 and not missing:
         return "NOT word for word: each part around the ellipsis or square brackets is in the source, but not together in this order"
@@ -790,13 +880,17 @@ def rounds_to(value, src):
     return list(dict.fromkeys(out))[:3]
 
 
-def number_check(value, src):
+def number_check(value, src, cited=None):
     pat = number_pattern(value)
     pages = list(dict.fromkeys(loc for loc, text in src.pages if pat.search(text)))
     if not pages:
         near = rounds_to(value, src)
         return "%s: not in the source%s" % (value, " as written; it rounds from %s" % ", ".join(near) if near else "")
-    return "%s: %s" % (value, ", ".join(pages[:4]) + (" and %d more" % (len(pages) - 4) if len(pages) > 4 else ""))
+    found = "%s: %s" % (value, ", ".join(pages[:4]) + (" and %d more" % (len(pages) - 4) if len(pages) > 4 else ""))
+    if re.fullmatch(r"(?:1[5-9]|20)\d\d", value):
+        return found  # a year: the cited page need not repeat it
+    note = page_note({l[3:] for l in pages if l.startswith("p. ")}, cited)
+    return found + (" (%s)" % note if note else "")
 
 
 def source_checks(c, src, top):
@@ -807,12 +901,12 @@ def source_checks(c, src, top):
                    "words, may miss. Search the source for the %s words for the claim's key terms, and its figures."
                    % (c.language, src.language, src.language))
     for q in c.quotes:
-        out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
+        out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src, c.cited_page(q))))
     copied = copied_check(c, src)
     if copied:
         out.append("  - **Copied wording**: " + copied)
     if c.numbers:
-        out.append("  - Figures: " + "; ".join(number_check(v, src) for v in c.numbers))
+        out.append("  - Figures: " + "; ".join(number_check(v, src, c.cited_page()) for v in c.numbers))
     passages = top_passages(c, src, top)
     if not passages:
         out.append("  - Closest passages: none share key words with the sentence")
@@ -865,7 +959,13 @@ def compare_previous(claims, previous):
     return match, gone
 
 
-def write_evidence(claims, uncited, sources, problems, manual, top, numbered, links=None, previous=None):
+def never_cited(entries, claims):
+    """The reference entries no citation in the draft points to, in list order."""
+    cited = {id(e) for c in claims for e in c.candidates}
+    return [e for e in entries if id(e) not in cited]
+
+
+def write_evidence(claims, uncited, sources, problems, manual, top, numbered, links=None, previous=None, unused=()):
     cache, missing_files, no_entry, year_differs, missing_links = {}, {}, {}, {}, {}
     links = links or {}
     match, gone = compare_previous(claims, previous) if previous is not None else ({}, [])
@@ -942,11 +1042,15 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered, li
     if year_differs:
         head += ["## Year differs from the reference list", ""]
         head += ["- %s: the list has %s (first in %s)" % (label, listed, cid) for label, (listed, cid) in year_differs.items()] + [""]
+    if unused:
+        head += ["## In the reference list but never cited in the draft", "",
+                 "Searched the whole draft. If the draft is one chapter of a thesis, these may be cited in another chapter.", ""]
+        head += ["- %s" % trim(e.text, 160) for e in unused] + [""]
     if uncited:
         head += ["## Sentences that may need a citation (no citation, but they report what research or data says)", ""]
         head += ["- %s: %s" % (loc, trim(s, 200)) for loc, s in uncited[:40]] + [""]
     head += ["## Claims", ""]
-    return head + out, len(missing_files), len(no_entry), len(year_differs)
+    return head + out, len(missing_files), len(no_entry), len(year_differs), len(unused)
 
 
 def check_sentence(args):
@@ -1010,21 +1114,25 @@ def main(argv):
     sources, problems = load_sources(args.sources, args.cache)
     manual, links = read_map(args.map, sources) if args.map else ({}, {})
     claims, uncited = find_claims(body, entries, numbered)
+    # Never-cited references: search the whole draft, not only the part being audited.
+    whole = find_claims(read_draft(args.draft)[0], entries, numbered)[0] if args.part else claims
+    unused = never_cited(entries, whole)
     previous = None
     if args.previous:
         if not os.path.isfile(args.previous):
             sys.exit("%s: no such evidence file. Give the evidence file of the earlier audit." % args.previous)
         previous = read_previous(args.previous)
-    lines, n_missing, n_unlisted, n_year = write_evidence(claims, uncited, sources, problems, manual, args.top,
-                                                          numbered, links, previous)
+    lines, n_missing, n_unlisted, n_year, n_unused = write_evidence(
+        claims, uncited, sources, problems, manual, args.top, numbered, links, previous, unused)
     text = "\n".join(lines).rstrip() + "\n"
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print("wrote %s: %d cited sentences, %d source files read, %d cited sources with no file, "
-              "%d citations not in the references, %d with a year that differs, %d sentences that may need a citation."
-              % (args.out, len(claims), len(sources), n_missing, n_unlisted, n_year, len(uncited)))
+              "%d citations not in the references, %d with a year that differs, %d references never cited, "
+              "%d sentences that may need a citation."
+              % (args.out, len(claims), len(sources), n_missing, n_unlisted, n_year, n_unused, len(uncited)))
     else:
         sys.stdout.write(text)
     return 0
