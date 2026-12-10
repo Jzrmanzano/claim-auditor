@@ -18,6 +18,15 @@
 
 Flags: SECONDARY <n> · WRONG-YEAR <n> · COPIED <n>
 
+## Since the last audit
+
+Only in a re-audit (`audit-2.md` and later). Leave this section out otherwise.
+
+- Fixed: <n>. A4 (was A3): MISREPRESENTED → SUPPORTED. A7 (was A9): gone from the draft.
+- Still to fix: <n>. A12 (was A11): OVERSTATED, unchanged.
+- New problems: <n>. A15 (new): NOT-FOUND.
+- Carried over: <n> claims with the same sentence and source keep their earlier verdicts.
+
 ## Fix first
 
 1. **A2** · 2.1, p. 12 · `MISREPRESENTED` · Reyes and Cruz (2021)
@@ -36,6 +45,15 @@ Flags: SECONDARY <n> · WRONG-YEAR <n> · COPIED <n>
 Claims that stay `UNCHECKED` until the student adds the file to the sources folder.
 
 - <reference entry> (claims A6)
+
+## Sources added during the audit
+
+Only for sources found on the web (with the student's yes) or transcribed from a scan. Leave this section out otherwise.
+
+- Saved: <reference> from <link> (full text / abstract only; version) as `sources/<file>`
+- Not found or not open: <reference> (claims A6)
+- Published details differ: <reference> is <what the published record shows>; fix the entry
+- Transcribed from a scan: <file> as `sources/<file>` (pages <n>–<n>). Check quotes and figures from it against the scan.
 
 ## Reference list problems
 

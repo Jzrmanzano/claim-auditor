@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+### Added
+
+- **It asks before it runs.** Like a careful assistant, the audit first asks only what your files don't answer: which part of a long thesis to check, and where your sources are if there is no `sources/` folder. After matching your citations to your files, it lists the sources with no file and asks whether to look for them online.
+- **Sources from the web, with your yes.** It searches only each reference's title, authors and year, never your draft. It saves each open copy into `sources/` with its link and date, and checks that it is the cited work (authors, year, title) before using it. It reports the references it could not find and those whose published details differ from your entry. Paywalled papers stay `UNCHECKED`; with only an abstract, only what the abstract says is checked.
+- **Links for sources you don't have.** DOIs and URLs in the reference list are picked up, and a links file (`Santos 2019 = https://doi.org/...`) can add others. The evidence lists each missing source with its link.
+- **Scanned sources.** An agent that can see PDF pages (such as Claude Code) types out the pages a scan's claims need into `sources/`, with their page numbers, instead of leaving every claim that cites it `UNCHECKED`. The report lists each transcribed scan and tells the student to check quotes from it against the scan. Pages of a source with no text (scanned pages or pictures in an otherwise readable PDF) are listed in the evidence, so a claim is not called `NOT-FOUND` before they are read.
+- **Re-audits after revisions.** `claims.py --previous <earlier evidence>` says, for each claim, which claim it was in the last audit (the same sentence, or revised, with the old wording) and lists the claims gone from the draft. The new report (`audit-2.md`) opens with **Since the last audit**: what is fixed, what is still to fix, and new problems, with old and new claim numbers. Unchanged sentences keep their earlier verdicts.
+- **A Filipino sentence citing an English source** (or the reverse) is pointed out in the evidence, since passages found by shared words miss it; the agent then searches the source in its own language.
+- **A figure that was rounded** ("about 37%") now points to the figure it rounds from ("37.3 on p. 77"), instead of only "not in the source".
+- **A verdict eval** (`npm run eval`): 59 claims in four drafts with gold verdicts, covering every verdict and flag, Filipino and Taglish drafts, and IEEE citations. It reports accuracy, false alarms, missed problems, and claims judged without the cited file. See [`eval/README.md`](eval/README.md).
+
+### Fixed
+
+- **Long sources were slow.** The copied-wording check compared each sentence with every page character by character: about a minute per 40 sentences against a 300-page book, and several minutes when the book had no page numbers. It now looks words up in an index built once per source, so the same 300-page book takes about a second.
+- **Copied wording was missed across a page break or a changed comma.** The check now runs across page breaks and ignores punctuation, and counts whole words only ("18 words", not "19" with a fragment of the next word).
+- **A file that cites an author was taken for that author's work.** A source whose introduction cites "Ramos (2018)" could be matched to the Ramos (2018) reference, so a claim with no file was judged against the wrong paper. Citations in a file's running text no longer count as its author's name.
+- **Page references were checked as figures.** In "(p. 86)" or "(pp. 83-84)", the page numbers were reported as figures not found in the source.
+- **A links or sources-map file left in the sources folder** was read as a source. It is now listed as a map to give with `--map`.
+
 ## 0.2.1 (2026-12-10)
 
 ### Fixed

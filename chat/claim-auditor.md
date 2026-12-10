@@ -14,7 +14,7 @@ There is no project folder: wherever the instructions say `.audit/<file>`, give 
 folder first (unzip a .zip). `templates/report.md` means the appendix at the end of this file. Without a Python
 tool, follow the "Without Python" steps.
 
-> **When to use:** Claim Auditor checks whether cited sources actually say what a thesis, capstone, research paper or literature review says they say. Use this whenever the user wants their citations, references, related literature (RRL) or factual claims checked against the sources, asks "does my source really say this?", wants to catch misquotes, wrong figures, overstated findings or copied wording before an adviser or panel does, or runs /audit or /audit-claim. Works from a folder of the student's own source files (PDF, Word, text, saved web pages); no Zotero or API key. Not for formatting references (APA style), grammar, or finding new sources.
+> **When to use:** Claim Auditor checks whether cited sources actually say what a thesis, capstone, research paper or literature review says they say. Use this whenever the user wants their citations, references, related literature (RRL) or factual claims checked against the sources, asks "does my source really say this?", wants to catch misquotes, wrong figures, overstated findings or copied wording before an adviser or panel does, or runs /audit or /audit-claim. Works from a folder of the student's own source files (PDF, Word, text, saved web pages), and asks before it looks up cited sources they have no file for; no Zotero or API key. Not for formatting references (APA style), grammar, or finding new sources.
 
 ## Claim Auditor
 
@@ -22,10 +22,32 @@ A citation can be real and correctly formatted and still be wrong, because the s
 
 ### Inputs
 - **The draft**: a chapter, the whole thesis or a paper, as `.docx`, `.pdf`, `.md` or `.txt`, with its reference list.
-- **The sources**: one folder with the files the draft cites (PDF, Word, `.txt`, `.md`, or a web page saved as `.html`). File names do not matter, but `santos-2019.pdf` matches fastest. If there is no folder yet, ask the student to put the sources they have in a `sources/` folder next to the draft. Do not stop if some are missing: claims without a file are listed as `UNCHECKED`.
-- A web source in the reference list with a URL: if you can fetch web pages, fetch it, save the readable text as `sources/<author>-<year>.md` with the URL and today's date on the first line, and say you did. A paywalled or unreachable page stays `UNCHECKED`.
+- **The sources**: one folder with the files the draft cites (PDF, Word, `.txt`, `.md`, or a web page saved as `.html`). File names do not matter, but `santos-2019.pdf` matches fastest. Do not stop if some are missing: claims without a file are listed as `UNCHECKED`.
+- **Links** (optional), for sources the student has no file for. A URL or DOI in a reference entry is found by the script. The student can add others in a text file next to the draft, not inside the sources folder, one per line: `Santos 2019 = https://doi.org/10.1234/abcd`. Pass it with `--map`; the same file can also map files (`Santos 2019 = scan-003.pdf`).
 
 Work files go in `.audit/` in the student's project. Commands below use `python3`; on Windows, use `py -3` if `python3` is not found.
+
+### Ask first
+Settle what you need before you run anything, as a careful assistant would. Ask only what the request and the folder do not already answer: look for the draft and a `sources/` folder yourself first, and do not ask about something you can find. Ask all of a round's questions at once: with your question tool if you have one (in Claude Code, AskUserQuestion), recommended option first; otherwise in one short message, numbered, each with its default. If the request says not to ask, or no one can answer (a scheduled or automated run), use the defaults and say which ones you used.
+
+**Before running:**
+1. **Which part** (only for a whole thesis, when the request does not say): the whole draft, or one chapter. Default: Chapter 2 (related literature), which holds most citations.
+2. **Where the sources are** (only when there is no sources folder and none was given):
+   - "I'll put my source files in `sources/`" (recommended: wait for them)
+   - "I have links to them" (a links file, or pasted links)
+   - "Search the web for them" (offer only if you can fetch web pages)
+   - "Go ahead without them": say that every claim will then be `UNCHECKED`, and only the reference list is checked.
+
+**After step 2 of the procedure**, if some cited sources have no file and you can fetch web pages:
+
+3. **Look for the missing sources online?** Name them: "N of the M sources Chapter 2 cites have no file: Santos (2019), DepEd (2022), ...". Options:
+   - "Yes, look for all of them"
+   - "Only the ones with a link" (in the references or the links file)
+   - "No, list them as UNCHECKED" (the default when no one can answer)
+
+   Say what a search involves: only each reference's title, authors and year are searched, never the draft's text; paywalled papers stay `UNCHECKED`; and every copy found is saved in `sources/`, with its link, and checked to be the cited work before it is used.
+
+Never search the web for sources before the student says yes. If a student asked for the web search in the request itself, that counts as yes.
 
 ### Procedure
 1. **Convert the draft** if it is `.docx` or `.pdf` (PDFs need `pypdf`; if it is missing, ask before running `python3 -m pip install pypdf`):
@@ -36,13 +58,35 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
    ```
    python3 <this skill's folder>/scripts/claims.py .audit/draft.md --sources sources -o .audit/evidence.md --cache .audit/sources
    ```
-   - For a long thesis, audit one chapter at a time: pass the split folder and `--part 03` (a file-name fragment from `.audit/draft/index.md`), and write `.audit/evidence-ch2.md`. Chapter 2 (related literature) usually holds most citations; start there unless the student asks otherwise.
+   - For a long thesis, audit one chapter at a time: pass the split folder and `--part 03` (a file-name fragment from `.audit/draft/index.md`), and write `.audit/evidence-ch2.md`.
    - A file is matched only if it names one of the authors (in the file name or near the top), never on a similar title alone. When the evidence says a file "has a similar title but does not name the author", open it: if it is the cited work, add the map line the evidence gives. Never judge a claim against a file that is not the cited work.
-   - If the script matched a citation to the wrong file, or found none for a file that is there, write a sources map (`Santos 2019 = santos-enrollment.pdf`, `[12] = paper.pdf`, one per line) and rerun with `--map .audit/sources-map.txt`.
+   - If the script matched a citation to the wrong file, or found none for a file that is there, write a sources map (`Santos 2019 = santos-enrollment.pdf`, `[12] = paper.pdf`, one per line) and rerun with `--map .audit/sources-map.txt`. Copy the student's links file into the same map.
+   - The evidence lists each cited source with no file, with its link when there is one. If there are any, ask question 3 now.
+   - A scanned PDF, with no text for the script to read, is listed under "Source files that could not be read". If you can see a PDF's pages (in Claude Code, Read shows them), transcribe it: see **Scanned sources** below. If you cannot, its claims are `UNCHECKED`: tell the student to find a copy with text, or run OCR on it.
+   - **Auditing again after revisions**: keep the earlier files and number the new ones (`evidence-2.md`, `audit-2.md`, then `-3`), and add `--previous` with the last round's evidence file (`--previous .audit/evidence.md`). Each claim then says which claim it was: the same sentence, revised (with the old wording), or new; claims gone from the draft are listed at the top.
    - Without Python: read the draft and each source yourself and follow the same steps, and tell the student that quotes and figures were checked by eye.
-3. **Judge every claim** in the evidence file, one sentence against one source at a time, using the verdicts below. The passages are the closest by word overlap, not always the right ones: before you give `NOT-FOUND` or `MISREPRESENTED`, search the converted source in `.audit/sources/` for the claim's key terms and figures (Grep, not a full read). Judge from the source text only.
-4. **Write the report** to `.audit/audit.md` from `templates/report.md` (in this skill's folder). Keep earlier reports: when auditing again after revisions, name the new one `audit-2.md` and note which flagged claims are now fixed.
-5. **Reply** with the counts by verdict, then the **Fix first** list (at most 10), each with the claim ID, the locator, the verdict, a short piece of source evidence with its page, and what to change. Point to the report for the rest.
+3. **Get the sources from the web**, only if the student said yes to question 3: see **Sources from the web** below. Transcribe scanned sources: see **Scanned sources**. Then run step 2 again so the new files are matched.
+4. **Judge every claim** in the evidence file, one sentence against one source at a time, using the verdicts below. The passages are the closest by word overlap, not always the right ones: before you give `NOT-FOUND` or `MISREPRESENTED`, search the converted source in `.audit/sources/` for the claim's key terms and figures (Grep, not a full read). Judge from the source text only.
+   - When the evidence says the sentence and the source are in different languages (a Filipino draft citing an English paper), the passages often miss: search the source for the key terms in the source's language, and for the figures, before you judge.
+   - When it lists pages of the source with no text, the claim may be on one of them: look at those pages in the PDF before you give `NOT-FOUND`.
+   - In a re-audit, a claim with the same sentence that cites the same source file as before keeps its earlier verdict: copy it from the previous report and mark it carried over. Judge revised and new claims, and any claim whose source file is new or changed.
+5. **Write the report** to `.audit/audit.md` (in a re-audit, `audit-2.md`) from `templates/report.md` (in this skill's folder). In a re-audit, fill in **Since the last audit** from the previous report and the evidence's **Previous audit** lines: fixed (flagged before, now `SUPPORTED`, or gone from the draft), still to fix, and new problems, with both IDs ("A4, was A3").
+6. **Reply** with the counts by verdict, then the **Fix first** list (at most 10), each with the claim ID, the locator, the verdict, a short piece of source evidence with its page, and what to change. Point to the report for the rest.
+
+### Sources from the web
+For each source with no file that the student agreed to look for:
+1. **Find it**: the link from the evidence (the links file or the reference entry) first, then its DOI, then a search for the exact title with the first author's surname. Search only the reference's title, authors and year.
+2. **Check it is the cited work** before you use it: the authors, year and title must match the reference entry (capitalization and a subtitle may differ). A preprint, conference version or thesis version of a cited journal article is a different version: use it only if the student agrees, and say which version you used.
+3. **Save it** in the sources folder. A PDF: save the PDF itself (the script reads its page numbers). A web page: save the readable text as `sources/<author>-<year>.md`, starting with the title, the authors and the year, then `Fetched from <URL> on <YYYY-MM-DD>`.
+4. **Only the abstract is open**: save it as `sources/<author>-<year>-abstract.md`. Judge only what the abstract states; a claim it does not cover stays `UNCHECKED` (abstract only), never `NOT-FOUND`.
+5. **Report** under **Sources added during the audit**: each source you saved (link, full text or abstract only, version), each you could not find or open, and each whose published details differ from the reference entry (another year, title, journal or author list), with the fix for the entry. A source you could not find is not proof that it does not exist, but tell the student to check it: an invented or garbled reference is something a panel can catch.
+
+### Scanned sources
+A scanned PDF has pictures of pages and no text. If you can see a PDF's pages:
+1. **Check what it is**: look at the first pages. Transcribe it only if it is a work the draft cites.
+2. **Choose the pages**: all of it if it is short (up to about 30 pages). For a longer scan, the pages the draft cites ("p. 45") and the abstract, results and conclusion; if the citations give no pages, ask the student which ones.
+3. **Transcribe** into `sources/<author>-<year>-transcribed.md`: the title, the authors and the year first, then `Transcribed from <file> (a scan) on <YYYY-MM-DD>`, then each page under a line `[p. <printed page> · PDF page <n>]`. Copy the words exactly, errors included; write `[unreadable]` for a word you cannot read. Never summarize or fill a gap.
+4. **Report** each one under **Sources added during the audit**, and tell the student that quotes and figures from it were checked against your transcription, so they should check those against the scan.
 
 ### Verdicts
 | Verdict | Meaning |
@@ -53,7 +97,7 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
 | `MISREPRESENTED` | The source says something different or the opposite, a figure differs, or the finding belongs to someone else (another study the source only cites). |
 | `QUOTE-MISMATCH` | The words in quotation marks are not in the source word for word, or are on a different page than the one cited. An ellipsis or words in square brackets ("[sic]", "[T]he") are not a mismatch: the script checks the words around them, in order. |
 | `NOT-FOUND` | The source was read and searched, and does not say this. The claim may still be true: it needs a source that says it. |
-| `UNCHECKED` | No file, an unreadable file (a scan with no text layer), or an unreachable web page. Not a judgment: list it under **Sources to get**. |
+| `UNCHECKED` | No file, an unreadable file (a scan you could not transcribe), an unreachable web page, or only an abstract that does not cover the claim. Not a judgment: list it under **Sources to get**. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
 Add these flags to any verdict when they apply:
@@ -72,6 +116,7 @@ Give the verdict, the evidence with its page, and the fix. Do not write a report
 
 ### Rules
 - **Never judge from memory.** What you know about a famous paper is not evidence: only the student's file is. If the file does not say it, the verdict is `NOT-FOUND`, however well known the finding is.
+- **Search the web only with the student's yes** (question 3), and only for the cited sources with no file. A page you found is evidence only after you saved it and checked it is the cited work.
 - **Never invent a source**, and never suggest a citation from memory. You may point to another file in the student's sources folder that does say it, with its page.
 - **Do not rewrite the student's sentences** by default. Say what to change ("use 'suggests'; name the one campus"). If the student asks for a revised sentence, build it only from the source text and keep it in their style. Never rewrite to hide copied wording without telling them why.
 - Cite evidence as the source's page or section, with a short quote under 15 words.
@@ -107,6 +152,15 @@ Give the verdict, the evidence with its page, and the fix. Do not write a report
 
 Flags: SECONDARY <n> · WRONG-YEAR <n> · COPIED <n>
 
+## Since the last audit
+
+Only in a re-audit (`audit-2.md` and later). Leave this section out otherwise.
+
+- Fixed: <n>. A4 (was A3): MISREPRESENTED → SUPPORTED. A7 (was A9): gone from the draft.
+- Still to fix: <n>. A12 (was A11): OVERSTATED, unchanged.
+- New problems: <n>. A15 (new): NOT-FOUND.
+- Carried over: <n> claims with the same sentence and source keep their earlier verdicts.
+
 ## Fix first
 
 1. **A2** · 2.1, p. 12 · `MISREPRESENTED` · Reyes and Cruz (2021)
@@ -125,6 +179,15 @@ Flags: SECONDARY <n> · WRONG-YEAR <n> · COPIED <n>
 Claims that stay `UNCHECKED` until the student adds the file to the sources folder.
 
 - <reference entry> (claims A6)
+
+## Sources added during the audit
+
+Only for sources found on the web (with the student's yes) or transcribed from a scan. Leave this section out otherwise.
+
+- Saved: <reference> from <link> (full text / abstract only; version) as `sources/<file>`
+- Not found or not open: <reference> (claims A6)
+- Published details differ: <reference> is <what the published record shows>; fix the entry
+- Transcribed from a scan: <file> as `sources/<file>` (pages <n>–<n>). Check quotes and figures from it against the scan.
 
 ## Reference list problems
 

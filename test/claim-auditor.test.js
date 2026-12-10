@@ -297,6 +297,180 @@ test('each row of a table is a claim, with its author and year cells read as a c
   assert.doesNotMatch(out, /Census/);
 });
 
+test('a file that cites an author is not taken for that author\'s work', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'villanueva-2020.md'), [
+    '# Faculty adoption of a learning management system', '', 'Rodel Villanueva', '',
+    'Earlier studies describe mixed adoption. Ramos (2018), for example, reported that most teachers in private schools resisted online platforms.', ''].join('\n'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '', 'Private school teachers resisted online platforms (Ramos, 2018).', '',
+    '# References', '', 'Ramos, J. (2018). Teachers and online platforms in private schools.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /Source file: \*\*none found\*\*/);
+});
+
+test('links: from the reference list or a links file, and a links file in the sources folder is not a source', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'links.txt'), 'Tan 2017 = https://example.org/tan\n');
+  fs.writeFileSync(path.join(dir, 'links.txt'), '# links\nTan 2017 = https://example.org/tan\n');
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '', 'Paper use fell (Tan, 2017). Costs fell [x] (Uy, 2015).', '',
+    '# References', '',
+    'Tan, C. (2017). Paperless offices. *Journal of Records*, 4(2), 1-9.', '',
+    'Uy, K. (2015). Costs of enrollment. Journal. doi:10.5555/s0140-6736(20)30183-5.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources'), '--map', path.join(dir, 'links.txt')]);
+  assert.match(out, /`links\.txt`: a sources map or links file, not a source/);
+  assert.match(block(out, 'A1'), /Link: https:\/\/example\.org\/tan\r?\n/);
+  // A DOI keeps its own parentheses and loses the full stop after it.
+  assert.match(block(out, 'A2'), /Link: https:\/\/doi\.org\/10\.5555\/s0140-6736\(20\)30183-5\r?\n/);
+  assert.match(out, /Uy, K\. \(2015\)[^\n]*\(claims A2\) · link: https:\/\/doi\.org\/10\.5555/);
+});
+
+test('figures: page references are not figures, and a rounded figure points to the one it rounds from', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'agustin-2018.md'),
+    '# Hybrid rice\n\nPedro Agustin, 2018\n\n[p. 77 · PDF page 1]\n\nOf 300 farmers, 112 (37.3%) planted hybrid rice.\n');
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '', 'About 37% of farmers planted hybrid rice (Agustin, 2018, p. 77).',
+    'Agustin (2018) wrote that "of 300 farmers, 112 planted hybrid rice" (pp. 76-77).', '',
+    '# References', '', 'Agustin, P. (2018). Hybrid rice. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /Figures: 37%: not in the source as written; it rounds from 37\.3 on p\. 77/);
+  assert.match(block(out, 'A2'), /Figures: 300: p\. 77; 112: p\. 77\r?\n/);
+});
+
+test('copied wording: found across a page break and through changed punctuation, and a 300-page source is quick', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  const filler = (p) => Array.from({ length: 40 }, (_, i) =>
+    `Page ${p} line ${i} describes the survey of respondents in district ${(p * 7 + i) % 23} and their school records.`).join(' ');
+  const pages = [];
+  for (let p = 1; p <= 300; p++) {
+    let text = filler(p);
+    if (p === 120) text += ' Teachers in the upland schools reported that the enrollment system';
+    if (p === 121) text = 'saved them about four hours each week during the first semester. ' + text;
+    if (p === 250) text += ' Parents, especially those who worked abroad, valued the online portal because it let them follow their children\'s grades.';
+    pages.push(`[p. ${p} · PDF page ${p}]\n\n${text}`);
+  }
+  fs.writeFileSync(path.join(dir, 'sources', 'santos-2019.md'), '# Enrollment\n\nJ. Santos (2019)\n\n' + pages.join('\n\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '',
+    'Teachers in the upland schools reported that the enrollment system saved them about four hours each week (Santos, 2019).',
+    'Parents especially those who worked abroad valued the online portal; it let them follow their children\'s grades (Santos, 2019).',
+    'Upland teachers said the new system cut their weekly paperwork (Santos, 2019).', '',
+    '# References', '', 'Santos, J. (2019). Enrollment. Journal.', ''].join('\n'));
+  const started = Date.now();
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /Copied wording\*\*: 17 words match the source word for word without quotation marks, pp\. 120–121/);
+  assert.match(block(out, 'A2'), /Copied wording\*\*: 10 words match the source word for word without quotation marks, p\. 250/);
+  assert.doesNotMatch(block(out, 'A3'), /Copied wording/);
+  assert.ok(Date.now() - started < 30000, 'a 300-page source took over 30 seconds');
+});
+
+test('a re-audit says which earlier claim each one was, and which are gone', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const first = path.join(dir, 'evidence.md');
+  claims([path.join(SAMPLE, 'draft.md'), '--sources', path.join(SAMPLE, 'sources'), '-o', first]);
+  const draft = fs.readFileSync(path.join(SAMPLE, 'draft.md'), 'utf8')
+    .replace('Santos (2019) proved that online enrollment systems reduce student waiting time in every state university in the Philippines.',
+      'Santos (2019) found that an online enrollment system reduced student waiting time at one state university in the Philippines.')
+    .replace('Online systems also reduce paper use by half (Tan, 2017).', '')
+    .replace('The Department of Education (DepEd, 2022)', 'Registrars said queues were longest in the first week (Garcia, 2020). The Department of Education (DepEd, 2022)');
+  fs.writeFileSync(path.join(dir, 'draft.md'), draft);
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(SAMPLE, 'sources'), '--previous', first]);
+  assert.match(out, /## Compared with the previous audit\r?\n\r?\nCited sentences: 6 the same, 1 revised, 1 new\./);
+  assert.match(out, /Gone from the draft \(removed, or rewritten past matching\): A7\r?\n\r?\n- A7: Online systems also reduce paper use by half/);
+  assert.match(block(out, 'A1'), /\*\*Previous audit\*\*: A1, revised\. It was: "Santos \(2019\) proved that/);
+  assert.match(block(out, 'A3'), /\*\*Previous audit\*\*: A3, the same sentence/);
+  assert.match(block(out, 'A6'), /\*\*Previous audit\*\*: new, not in the previous audit/);
+  assert.match(block(out, 'A7'), /\*\*Previous audit\*\*: A6, the same sentence/);
+  assert.doesNotMatch(claims([path.join(dir, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]), /Previous audit/);
+});
+
+test('a sentence in another language than its source, and pages with no text, are pointed out', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'pascual-2021.md'), ['# Reading at home', '', 'Liza Pascual (2021)', '',
+    '[p. 61 · PDF page 1]', '', 'Learners whose parents read to them at home gained more than the others in the study.', '',
+    '[p. 62 · PDF page 2]', '', '(No text on this page. It may be scanned or a picture: check it in the PDF.)', ''].join('\n'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), ['# Kabanata 2', '',
+    'Mas malaki ang inunlad ng mga batang binabasahan ng kanilang mga magulang sa bahay (Pascual, 2021).',
+    'Learners whose parents read to them at home gained more (Pascual, 2021).', '',
+    '# Sanggunian', '', 'Pascual, L. (2021). Reading at home. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /Language: the sentence is in Filipino and the source in English/);
+  assert.doesNotMatch(block(out, 'A2'), /Language:/);
+  assert.match(block(out, 'A2'), /Pages with no text \(scanned, or pictures\): p\. 62\. The claim may be on them\./);
+  assert.match(out, /## Source files with pages that have no text \(scanned, or pictures\)\r?\n\r?\n- `pascual-2021\.md`: p\. 62/);
+});
+
+const EVAL = require(path.join(ROOT, 'eval', 'score.js'));
+
+test('eval: every gold verdict points to one claim, and every claim has one', { skip: !PY && 'no Python' }, () => {
+  const names = EVAL.caseNames();
+  assert.ok(names.length >= 4, 'four cases or more');
+  const verdicts = new Set();
+  const flags = new Set();
+  let total = 0;
+  for (const name of names) {
+    const gold = EVAL.loadGold(name); // throws if a gold text is in no claim, or in two
+    assert.deepStrictEqual(gold.ungraded, [], `${name}: these claims have no gold verdict`);
+    for (const g of gold.claims) {
+      verdicts.add(g.verdict);
+      (g.flags || []).forEach((f) => flags.add(f));
+    }
+    total += gold.claims.length;
+  }
+  assert.ok(total >= 50, `${total} gold claims`);
+  assert.deepStrictEqual([...verdicts].sort(), [...EVAL.VERDICTS].sort(), 'every verdict is tested');
+  assert.deepStrictEqual([...flags].sort(), [...EVAL.FLAGS].sort(), 'every flag is tested');
+});
+
+test('eval: the scorer counts right answers, false alarms, missed problems and claims judged without a file', { skip: !PY && 'no Python' }, () => {
+  const gold = EVAL.loadGold('ieee-capstone');
+  const report = (row) => ['| ID | Where | Citation | Verdict | Flags | Source evidence | Fix |', '|---|---|---|---|---|---|---|',
+    ...gold.claims.map(row).filter(Boolean)].join('\n');
+  const perfect = EVAL.summarize(EVAL.scoreReport(gold, report((g) =>
+    `| ${g.id} | 2.1 | [1] | \`${g.verdict}\` | ${(g.flags || []).join(', ')} | p. 10 | none |`)));
+  assert.strictEqual(perfect.correct, perfect.total);
+  // A1 supported -> MISREPRESENTED, A2 misrepresented -> SUPPORTED, A3 -> its accepted alternative,
+  // A6 has no file -> SUPPORTED, A7 left out of the report.
+  const change = { A1: 'MISREPRESENTED', A2: 'SUPPORTED', A3: 'MISREPRESENTED', A6: 'SUPPORTED' };
+  const s = EVAL.summarize(EVAL.scoreReport(gold, report((g) => g.id === 'A7' ? null
+    : `| **${g.id}** | 2.1 | [1] | ${change[g.id] || g.verdict} | | p. 10 | none |`)));
+  assert.strictEqual(s.total, 7);
+  assert.strictEqual(s.correct, 3);
+  assert.deepStrictEqual(s.falseAlarms.map((r) => r.id), ['A1']);
+  assert.deepStrictEqual(s.missed.map((r) => r.id), ['A2']);
+  assert.deepStrictEqual(s.judgedWithoutFile.map((r) => r.id), ['A6']);
+  assert.deepStrictEqual(s.missing.map((r) => r.id), ['A7']);
+});
+
+test('eval: run.js gives an agent a clean folder with the skill, and scores its report', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const agent = path.join(dir, 'agent.js');
+  // A stand-in agent: it checks that the answers are not in its folder and the skill is, then calls
+  // every claim SUPPORTED.
+  fs.writeFileSync(agent, [
+    "const fs = require('fs');",
+    "if (fs.existsSync('gold.json') || !fs.existsSync('.agents/skills/claim-auditor/SKILL.md') || !process.env.CLAIM_AUDITOR_PROMPT) process.exit(3);",
+    "fs.mkdirSync('.audit', { recursive: true });",
+    "const rows = [1, 2, 3, 4, 5, 6, 7].map((n) => `| A${n} | 2.1 | [1] | SUPPORTED | | | |`);",
+    "fs.writeFileSync('.audit/audit.md', '## All claims\\n\\n' + rows.join('\\n') + '\\n');"].join('\n'));
+  const out = path.join(dir, 'results');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'eval', 'run.js'), '--case', 'ieee-capstone', '--cmd',
+    `"${process.execPath}" "${agent}" {prompt}`, '--out', out], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const result = JSON.parse(fs.readFileSync(path.join(out, 'score.json'), 'utf8'));
+  assert.strictEqual(result.summary.total, 7);
+  assert.strictEqual(result.summary.correct, 2, 'A1 and A4 are SUPPORTED');
+  assert.ok(fs.existsSync(path.join(out, 'ieee-capstone', 'run-1', 'audit.md')));
+  assert.match(fs.readFileSync(path.join(out, 'score.md'), 'utf8'), /Accuracy: 2\/7/);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');

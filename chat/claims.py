@@ -17,9 +17,16 @@ For each sentence with a citation, and each table row with one (a synthesis matr
   - figures in the sentence: the pages of the source that contain them
   - the top passages of the source by word overlap, with page locators
 It does not judge whether the source supports the sentence: the agent does that from the file.
-A sources map (--map) fixes a match the script gets wrong, one line per source:
+A sources map (--map) fixes a match the script gets wrong, one line per source, and can give a
+link for a source with no file yet (keep it next to the draft, not in the sources folder):
   Santos 2019 = santos-enrollment-thesis.pdf
   [12] = ieee-paper.pdf
+  Reyes 2021 = https://doi.org/10.1234/pjhe.2021.033
+A cited source with no file is listed with its link, from the map or from a URL or DOI in its
+reference entry, so the agent can fetch it if the student agrees.
+After revisions, --previous <the earlier evidence file> says, for each claim, which claim it was
+in that audit (the same sentence, or revised), and lists the claims that are gone, so the new
+report can say what was fixed.
 Needs only the Python standard library (PDFs need pypdf, through extract.py).
 """
 import argparse
@@ -51,7 +58,11 @@ TABLE_CAPTION = re.compile(r"^(?:Table|Talahanayan)\s+[\dA-Z]+(?:[.\-–]\d+)*",
 AUTHOR_COLUMN = re.compile(r"author|may-?akda|researcher|mananaliksik|proponent|citation|sanggunian", re.I)
 YEAR_COLUMN = re.compile(r"\b(?:year|taon)\b", re.I)
 NAME_YEAR = re.compile(r"^([%s][^()]{0,80}?),?\s+\(?((?:1[5-9]|20)\d\d[a-z]?|n\.\s?d\.?)\)?$" % refs.CAP)
+NO_TEXT = "(No text on this page."  # how extract.py marks a page with no text layer
+WORD = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")  # a word, for word-for-word runs: "school's", "pag-aaral", "37"
+GRAM = 5  # words in a row in the source's word index
 NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s?%| percent)?(?![\w])")
+PAGE_REF = re.compile(r"\b(?:pp?\.|pahina)\s*\d+(?:\s*[–—-]\s*\d+)?", re.I)  # "(p. 4)", "pp. 83-84"
 CITATION_TEXT = re.compile(r"\([^()]*\b(?:1[5-9]\d\d|20\d\d|n\.\s?d)[^()]*\)|\[\d[\d,\s–—-]*\]")
 SECONDARY = re.compile(r"%s|\bin [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\)" % refs.CITED_IN.pattern, re.I)
 NEEDS_CITATION = re.compile(
@@ -65,6 +76,10 @@ NEEDS_CITATION = re.compile(
     r"(?:lumabas|batay) sa (?:mga |isang )?(?:pag-aaral|pananaliksik|datos|ulat|estadistika)|"
     r"(?:maraming|naunang|nakaraang|kamakailang) (?:mga )?(?:pag-aaral|pananaliksik|mananaliksik))\b"
     r"(?!\s+na\s+ito\b)", re.I)  # "ayon sa pag-aaral na ito": the student's own study
+# Common words that tell a Filipino sentence or source from an English one.
+FILIPINO_WORDS = set("ang ng mga sa na ay ito iyon kanilang nila niya hindi mas para ayon kay kina si ni sina nina nang "
+                     "dahil kung upang rin lamang lang naman pa ba po ating atin natin kami tayo sila siya".split())
+ENGLISH_WORDS = set("the of and to in is that for with was were are this these by from as on than which".split())
 STOPWORDS = set("""a an and are as at be been being but by can could did do does for from had has have he her his how i if in
 into is it its may might more most must not of on or our over she should so such than that the their them then there these
 they this those through to under up upon was we were what when where which while who will with would also however thus
@@ -95,9 +110,19 @@ def terms(text):
     return [stem(w) for w in re.findall(r"[a-z][a-z'-]{2,}", norm(text)) if w not in STOPWORDS]
 
 
+def language(text):
+    """"Filipino" or "English", by their common words; None if the text has too few of either."""
+    words = re.findall(r"[a-z]+", text.lower())
+    fil = sum(w in FILIPINO_WORDS for w in words)
+    eng = sum(w in ENGLISH_WORDS for w in words)
+    if fil + eng < 3:
+        return None
+    return "Filipino" if fil > eng else "English"
+
+
 def numbers_in(text):
-    """Figures in a sentence, without its citations: "118", "45.3%", "1,200"."""
-    text = CITATION_TEXT.sub(" ", text)
+    """Figures in a sentence, without its citations and page references: "118", "45.3%", "1,200"."""
+    text = PAGE_REF.sub(" ", CITATION_TEXT.sub(" ", text))
     out = []
     for m in NUMBER.finditer(text):
         whole = m.group(1).replace(",", "")
@@ -281,6 +306,7 @@ class Claim:
         self.secondary = bool(SECONDARY.search(sentence))
         self.quotes = [q for q in quotations(sentence) if len(q.split()) >= 4]
         self.numbers = numbers_in(sentence)
+        self.language = language(CITATION_TEXT.sub(" ", sentence))
 
 
 def find_claims(body_lines, entries, numbered):
@@ -343,8 +369,12 @@ class Source:
                 buf.clear()
 
         page_text = [[None, []]]  # [locator, lines] per page, in order
+        self.blank_pages = []  # pages extract.py found no text on: scanned, or a picture
         for line in text.replace("\r\n", "\n").split("\n"):
             s = line.strip()
+            if s.startswith(NO_TEXT):
+                self.blank_pages.append(page or "no page numbers")
+                continue
             m = MARKER.match(s)
             if m:
                 flush()
@@ -361,17 +391,24 @@ class Source:
         flush()
         self.pages = [(p or "no page numbers", norm(" ".join(t))) for p, t in page_text if t]
         # The whole text in one piece, so a quotation that runs across a page break is found.
-        self.full, self.starts = "", []
+        parts, self.starts, size = [], [], 0
         for _, t in self.pages:
-            if re.search(r"\w-$", self.full) and t[:1].isalnum():
-                self.full = self.full[:-1]  # a word hyphenated across the page break
-            elif self.full:
-                self.full += " "
-            self.starts.append(len(self.full))
-            self.full += t
+            if parts and re.match(r"\w-$", parts[-1][-2:]) and t[:1].isalnum():
+                parts[-1] = parts[-1][:-1]  # a word hyphenated across the page break
+                size -= 1
+            elif parts:
+                parts.append(" ")
+                size += 1
+            self.starts.append(size)
+            parts.append(t)
+            size += len(t)
+        self.full = "".join(parts)
+        self._words = None  # the word index, built on first use
+        self.language = language(self.full[:20000])
         self.head = norm(text[:4000])
-        self.head_names = refs.author_keys(text[:4000])  # runs of whole words, to find an author's name
-        self.head_abbrs = {w for w in re.findall(r"[^\W\d_]+", text[:4000])  # "DepEd", "DOH", as written
+        own = uncited_head(text[:4000])  # the names in the title and byline, not the authors it cites
+        self.head_names = refs.author_keys(own)  # runs of whole words, to find an author's name
+        self.head_abbrs = {w for w in re.findall(r"[^\W\d_]+", own)  # "DepEd", "DOH", as written
                            if re.fullmatch(r"[A-Z][A-Za-z]{1,9}", w) and sum(ch.isupper() for ch in w) >= 2}
         self.df = {}
         self.passage_terms = []
@@ -391,6 +428,50 @@ class Source:
         if a[1] and b[1] and a[0] == b[0]:
             return "%spp. %s–%s" % (a[0], a[2], b[2])
         return "%s to %s" % (first, last)
+
+    def longest_run(self, words, least=1):
+        """The longest run of words that the source has in the same order, ignoring punctuation:
+        (length, start, end), with start and end in self.full; length 0 if there is no run of at
+        least `least` words. Uses an index of every GRAM words in a row, built once, so a 300-page
+        source is searched about as fast as a short one."""
+        if self._words is None:
+            spans = [(sys.intern(m.group(0)), m.start(), m.end()) for m in WORD.finditer(self.full)]
+            self._words = [w for w, _, _ in spans]
+            self._spans = [(a, b) for _, a, b in spans]
+            self._grams = {}
+        have, best = self._words, (0, 0, 0)
+        sizes = ([GRAM] if len(words) >= GRAM else []) + ([1] if least < GRAM else [])
+        for k in sizes:  # runs shorter than GRAM words only when no longer run is found
+            if k not in self._grams:
+                index = {}
+                for p in range(len(have) - k + 1):
+                    index.setdefault(tuple(have[p:p + k]), []).append(p)
+                self._grams[k] = index
+            index = self._grams[k]
+            for i in range(len(words) - k + 1):
+                for p in index.get(tuple(words[i:i + k]), ()):
+                    if i and p and words[i - 1] == have[p - 1]:
+                        continue  # inside a run already counted from an earlier word
+                    n = k
+                    while i + n < len(words) and p + n < len(have) and words[i + n] == have[p + n]:
+                        n += 1
+                    if n > best[0]:
+                        best = (n, self._spans[p][0], self._spans[p + n - 1][1])
+            if best[0]:
+                break
+        return best if best[0] >= least else (0, 0, 0)
+
+
+def uncited_head(head):
+    """The top of a source without the works it cites: in a line of running text (12 words or more),
+    "Ramos (2018)" and "(Ramos, 2018)" name another author, so a file that cites Ramos is not taken
+    for Ramos's work. Short lines, such as the title, the byline and the journal header, are kept."""
+    out = []
+    for line in head.split("\n"):
+        if len(line.split()) >= 12:
+            line = CITATION_TEXT.sub(" ", refs.NARRATIVE.sub(" ", line))
+        out.append(line)
+    return "\n".join(out)
 
 
 def windows(para, size=700):
@@ -434,11 +515,23 @@ def load_source(path, cache_dir=None):
     return Source(path, text), None
 
 
+def is_map_file(path):
+    """True for a sources map or links file ("Santos 2019 = https://..."), which is not a source."""
+    if not path.lower().endswith(".txt"):
+        return False
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        lines = [l.strip() for l in f.read(20000).splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    return bool(lines) and all(re.match(r"^[^=]{2,80}=\s*\S+$", l) for l in lines)
+
+
 def load_sources(folder, cache_dir=None):
     sources, problems = [], []
     for root, _, files in os.walk(folder):
         for name in sorted(files):
             if name.lower().endswith(SOURCE_TYPES) and not name.startswith((".", "~$")):
+                if is_map_file(os.path.join(root, name)):
+                    problems.append((name, "a sources map or links file, not a source: give it with --map"))
+                    continue
                 src, problem = load_source(os.path.join(root, name), cache_dir)
                 if src:
                     sources.append(src)
@@ -504,19 +597,61 @@ def match_score(entry, src):
     return score, named
 
 
+URL = re.compile(r"https?://[^\s<>\"\[\]]+", re.I)
+DOI = re.compile(r"\b10\.\d{4,9}/[^\s<>\"\[\]]+")
+
+
+def clean_link(link):
+    """A link without the punctuation after it: "https://doi.org/10.1/x)." -> "https://doi.org/10.1/x"."""
+    link = link.rstrip(".,;:")
+    while link.endswith(")") and link.count(")") > link.count("("):
+        link = link[:-1].rstrip(".,;:")
+    return link
+
+
+def as_link(value):
+    """A URL, or a DOI as a doi.org link; None for anything else (a file name)."""
+    value = value.strip().strip("<>")
+    if URL.fullmatch(value):
+        return clean_link(value)
+    m = re.fullmatch(r"(?:doi:\s*)?(10\.\d{4,9}/\S+)", value, re.I)
+    return "https://doi.org/" + clean_link(m.group(1)) if m else None
+
+
+def entry_links(entry):
+    """The URLs and DOIs in a reference entry, as links."""
+    urls = [clean_link(u) for u in URL.findall(entry.text)]
+    dois = ["https://doi.org/" + clean_link(d) for d in DOI.findall(URL.sub(" ", entry.text))]
+    return list(dict.fromkeys(urls + dois))
+
+
 def read_map(path, sources):
-    """{label: Source} from lines like "Santos 2019 = santos.pdf" or "[12] = paper.pdf"."""
-    out, by_name = {}, {s.name.lower(): s for s in sources}
+    """({label: Source}, {label: link}) from lines like "Santos 2019 = santos.pdf", "[12] = paper.pdf"
+    or, for a source with no file yet, "Santos 2019 = https://doi.org/10.1234/abcd"."""
+    out, links, by_name = {}, {}, {s.name.lower(): s for s in sources}
     with open(path, encoding="utf-8-sig") as f:
         for line in f:
             if "=" not in line or line.lstrip().startswith("#"):
                 continue
             label, name = (x.strip() for x in line.split("=", 1))
+            link = as_link(name)
+            if link:
+                links[label] = link
+                continue
             src = by_name.get(name.lower())
             if src is None:
                 sys.exit("%s names %s, which is not in the sources folder." % (path, name))
             out[label] = src
-    return out
+    return out, links
+
+
+def link_for(entry, label, links):
+    """The link for a source with no file: from the sources map, else from its reference entry."""
+    for k, link in links.items():
+        if map_key(k) == map_key(label):
+            return link
+    found = entry_links(entry) if entry else []
+    return found[0] if found else None
 
 
 def map_key(label):
@@ -595,14 +730,15 @@ def find_in_order(parts, text):
 
 
 def closest(q, src):
-    """Where the source comes closest to q: the longest run of q found on a page."""
-    best = (0, None, "")
-    for loc, text in src.pages:
-        sm = difflib.SequenceMatcher(None, q, text, autojunk=False)
-        m = sm.find_longest_match(0, len(q), 0, len(text))
-        if m.size > best[0]:
-            best = (m.size, loc, text[max(0, m.b - 20): m.b + len(q) + 20])
-    return best
+    """Where the source comes closest to q: the longest run of q's words found in the source,
+    as (share of q's words, locator, the source text there)."""
+    words = WORD.findall(q)
+    size, start, end = src.longest_run(words)
+    if not size:
+        return 0, None, ""
+    a = src.full.rfind(" ", 0, start - 20) + 1 if start > 20 else 0  # whole words at both ends
+    b = src.full.find(" ", start + len(q) + 20)
+    return size / len(words), src.locate(start, end), src.full[a: b if b > 0 else len(src.full)]
 
 
 def quote_check(quote, src):
@@ -620,48 +756,134 @@ def quote_check(quote, src):
     if len(parts) > 1 and not missing:
         return "NOT word for word: each part around the ellipsis or square brackets is in the source, but not together in this order"
     q = max(missing, key=len) if len(parts) > 1 else parts[0]
-    size, loc, near = closest(q, src)
+    share, loc, near = closest(q, src)
     if loc is None:
         return "NOT FOUND in the source"
     what = "the quote" if len(parts) == 1 else "the part \"%s\"" % trim(q, 80)
     return "NOT word for word: the longest matching run is %d%% of %s, %s: \"%s\"" % (
-        round(100 * size / max(1, len(q))), what, loc, trim(near, 160))
+        round(100 * share), what, loc, trim(near, 160))
 
 
 def copied_check(claim, src, min_words=10):
-    """A long run of the source's words in the sentence outside quotation marks: patchwriting."""
-    text = norm(CITATION_TEXT.sub(" ", QUOTE.sub(" ", claim.sentence)))
-    words = text.split()
+    """A long run of the source's words in the sentence outside quotation marks: patchwriting.
+    Punctuation is ignored, so a changed comma does not hide a copied run, and the run may cross
+    a page break."""
+    words = WORD.findall(norm(CITATION_TEXT.sub(" ", QUOTE.sub(" ", claim.sentence))))
     if len(words) < min_words:
         return None
-    best = (0, None)
-    for loc, page in src.pages:
-        sm = difflib.SequenceMatcher(None, text, page, autojunk=False)
-        m = sm.find_longest_match(0, len(text), 0, len(page))
-        run = text[m.a:m.a + m.size].split()
-        if len(run) > best[0]:
-            best = (len(run), loc, " ".join(run))
-    if best[0] - 1 >= min_words:  # the run's edge words may be cut
-        return "%d words match the source word for word without quotation marks, %s: \"%s\"" % (best[0], best[1], trim(best[2], 160))
-    return None
+    size, start, end = src.longest_run(words, least=min_words)
+    if not size:
+        return None
+    return "%d words match the source word for word without quotation marks, %s: \"%s\"" % (
+        size, src.locate(start, end), trim(src.full[start:end], 160))
+
+
+def rounds_to(value, src):
+    """Figures in the source that round to value, as "37.3 on p. 77": "about 37%" for 37.3%."""
+    digits = value.rstrip("%").replace(",", "")
+    places = len(digits.partition(".")[2])
+    out = []
+    for loc, text in src.pages:
+        for m in re.finditer(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)\.(\d+)(?![\w])", text):
+            if len(m.group(2)) > places and round(float(m.group(1).replace(",", "") + "." + m.group(2)), places) == float(digits):
+                out.append("%s on %s" % (m.group(0), loc))
+    return list(dict.fromkeys(out))[:3]
 
 
 def number_check(value, src):
     pat = number_pattern(value)
     pages = list(dict.fromkeys(loc for loc, text in src.pages if pat.search(text)))
     if not pages:
-        return "%s: not in the source" % value
+        near = rounds_to(value, src)
+        return "%s: not in the source%s" % (value, " as written; it rounds from %s" % ", ".join(near) if near else "")
     return "%s: %s" % (value, ", ".join(pages[:4]) + (" and %d more" % (len(pages) - 4) if len(pages) > 4 else ""))
 
 
-def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
-    cache, missing_files, no_entry, year_differs = {}, {}, {}, {}
+def source_checks(c, src, top):
+    """The evidence lines for one claim against one source file."""
+    out = []
+    if c.language and src.language and c.language != src.language:
+        out.append("  - Language: the sentence is in %s and the source in %s, so the passages below, found by shared "
+                   "words, may miss. Search the source for the %s words for the claim's key terms, and its figures."
+                   % (c.language, src.language, src.language))
+    for q in c.quotes:
+        out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
+    copied = copied_check(c, src)
+    if copied:
+        out.append("  - **Copied wording**: " + copied)
+    if c.numbers:
+        out.append("  - Figures: " + "; ".join(number_check(v, src) for v in c.numbers))
+    passages = top_passages(c, src, top)
+    if not passages:
+        out.append("  - Closest passages: none share key words with the sentence")
+    for loc, text, score in passages:
+        out.append("  - %s (match %.1f): %s" % (loc, score, trim(text, 600)))
+    if src.blank_pages:
+        out.append("  - Pages with no text (scanned, or pictures): %s. The claim may be on them." % page_list(src.blank_pages))
+    return out
+
+
+def page_list(pages, most=8):
+    return ", ".join(pages[:most]) + (" and %d more" % (len(pages) - most) if len(pages) > most else "")
+
+
+def read_previous(path):
+    """The claims of an earlier evidence file, in order: [(id, sentence)]."""
+    with open(path, encoding="utf-8-sig") as f:
+        text = f.read().replace("\r\n", "\n")
+    return re.findall(r"^## (A\d+) · [^\n]*\n\n> ([^\n]*)$", text, re.M)
+
+
+def compare_previous(claims, previous):
+    """Match each claim to the same claim in an earlier audit, so a re-audit can say what was fixed.
+    Returns {claim id: (earlier id, "same" or "revised")} and the earlier claims that are gone."""
+    def words(s):
+        return WORD.findall(norm(s))
+
+    old = [(pid, s, words(s)) for pid, s in previous]
+    new = [(c.id, c.sentence, words(c.sentence)) for c in claims]
+    old_sets = [set(w) for _, _, w in old]
+    pairs = []
+    for i, (_, _, nw) in enumerate(new):
+        ns = set(nw)
+        for j, (_, _, ow) in enumerate(old):
+            if nw == ow:
+                pairs.append((2.0, i, j))
+                continue
+            shared = len(ns & old_sets[j])
+            if shared and shared / len(ns | old_sets[j]) >= 0.3:
+                score = difflib.SequenceMatcher(None, nw, ow, autojunk=False).ratio()
+                if score >= 0.5:
+                    pairs.append((score, i, j))
+    pairs.sort(key=lambda x: (-x[0], abs(x[1] - x[2])))  # best first; nearer in order breaks a tie
+    match, used = {}, set()
+    for score, i, j in pairs:
+        if new[i][0] not in match and j not in used:
+            match[new[i][0]] = (old[j][0], "same" if score == 2.0 else "revised")
+            used.add(j)
+    gone = [(pid, s) for j, (pid, s, _) in enumerate(old) if j not in used]
+    return match, gone
+
+
+def write_evidence(claims, uncited, sources, problems, manual, top, numbered, links=None, previous=None):
+    cache, missing_files, no_entry, year_differs, missing_links = {}, {}, {}, {}, {}
+    links = links or {}
+    match, gone = compare_previous(claims, previous) if previous is not None else ({}, [])
+    earlier = dict(previous or [])
     out = []
     for c in claims:
         out.append("## %s · %s" % (c.id, c.loc))
         out.append("")
         out.append("> %s" % c.sentence)
         out.append("")
+        if previous is not None:
+            if c.id not in match:
+                out.append("- **Previous audit**: new, not in the previous audit")
+            elif match[c.id][1] == "same":
+                out.append("- **Previous audit**: %s, the same sentence" % match[c.id][0])
+            else:
+                pid = match[c.id][0]
+                out.append("- **Previous audit**: %s, revised. It was: \"%s\"" % (pid, trim(earlier[pid], 300)))
         if c.secondary:
             out.append("- **Secondary citation** (\"as cited in\"): the file can show only what the citing source says.")
         for label, entry, differs in c.cites:
@@ -680,31 +902,39 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
             if not src:
                 why = " (%s)" % how if how else ""
                 out.append("  - Source file: **none found**%s" % why)
-                missing_files.setdefault(entry.text if entry else label, []).append(c.id)
+                link = link_for(entry, label, links)
+                if link:
+                    out.append("  - Link: %s" % link)
+                key = entry.text if entry else label
+                missing_files.setdefault(key, []).append(c.id)
+                if link:
+                    missing_links.setdefault(key, link)
                 continue
             out.append("  - Source file: `%s` (%s)" % (src.name, how))
-            for q in c.quotes:
-                out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
-            copied = copied_check(c, src)
-            if copied:
-                out.append("  - **Copied wording**: " + copied)
-            if c.numbers:
-                out.append("  - Figures: " + "; ".join(number_check(v, src) for v in c.numbers))
-            passages = top_passages(c, src, top)
-            if not passages:
-                out.append("  - Closest passages: none share key words with the sentence")
-            for loc, text, score in passages:
-                out.append("  - %s (match %.1f): %s" % (loc, score, trim(text, 600)))
+            out += source_checks(c, src, top)
         out.append("")
 
     head = ["# Claim audit evidence", "",
             "Citations: %s. %d cited sentences, %d source files read." % ("numbered" if numbered else "author-date", len(claims), len(sources)),
             ""]
+    if previous is not None:
+        same = sum(1 for m in match.values() if m[1] == "same")
+        head += ["## Compared with the previous audit", "",
+                 "Cited sentences: %d the same, %d revised, %d new. Each claim below says which claim it was." % (
+                     same, len(match) - same, len(claims) - len(match)), ""]
+        if gone:
+            head += ["Gone from the draft (removed, or rewritten past matching): " + ", ".join(pid for pid, _ in gone), ""]
+            head += ["- %s: %s" % (pid, trim(s, 200)) for pid, s in gone] + [""]
     if problems:
         head += ["## Source files that could not be read", ""] + ["- `%s`: %s" % p for p in problems] + [""]
+    blank = [src for src in sources if src.blank_pages]
+    if blank:
+        head += ["## Source files with pages that have no text (scanned, or pictures)", ""]
+        head += ["- `%s`: %s" % (src.name, page_list(src.blank_pages)) for src in blank] + [""]
     if missing_files:
         head += ["## Cited sources with no file (their claims cannot be checked yet)", ""]
-        head += ["- %s (claims %s)" % (trim(ref, 140), ", ".join(ids[:8]) + (" ..." if len(ids) > 8 else ""))
+        head += ["- %s (claims %s)%s" % (trim(ref, 140), ", ".join(ids[:8]) + (" ..." if len(ids) > 8 else ""),
+                                         " · link: %s" % missing_links[ref] if ref in missing_links else "")
                  for ref, ids in missing_files.items()] + [""]
     if no_entry:
         head += ["## Cited in the text but not in the reference list", ""]
@@ -733,18 +963,7 @@ def check_sentence(args):
         out.append("- **Secondary citation** (\"as cited in\"): the file can show only what the citing source says.")
     for src in sources:
         out.append("- Source file: `%s`" % src.name)
-        for q in claim.quotes:
-            out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
-        copied = copied_check(claim, src)
-        if copied:
-            out.append("  - **Copied wording**: " + copied)
-        if claim.numbers:
-            out.append("  - Figures: " + "; ".join(number_check(v, src) for v in claim.numbers))
-        passages = top_passages(claim, src, max(args.top, 3))
-        if not passages:
-            out.append("  - Closest passages: none share key words with the sentence")
-        for loc, text, score in passages:
-            out.append("  - %s (match %.1f): %s" % (loc, score, trim(text, 600)))
+        out += source_checks(claim, src, max(args.top, 3))
     if not sources:
         out.append("No readable source. Check the path, or that the PDF has a text layer.")
     text = "\n".join(out) + "\n"
@@ -766,10 +985,12 @@ def main(argv):
     ap.add_argument("--sentence", help="check this one sentence against the source(s) instead of a whole draft")
     ap.add_argument("-o", "--out", help="write the evidence here instead of the screen")
     ap.add_argument("--refs", help="a file holding only the reference list, if the script cannot find it")
-    ap.add_argument("--map", help="a sources map: lines like 'Santos 2019 = santos.pdf'")
+    ap.add_argument("--map", help="a sources map: lines like 'Santos 2019 = santos.pdf' or 'Santos 2019 = https://doi.org/...'")
     ap.add_argument("--part", help="with a split folder: audit only the parts whose file name contains this")
     ap.add_argument("--top", type=int, default=2, help="passages to show per citation (default 2)")
     ap.add_argument("--cache", help="also save each converted source as Markdown in this folder")
+    ap.add_argument("--previous", help="the evidence file of an earlier audit of this draft: each claim then says "
+                    "which claim it was, so a re-audit can tell what was fixed")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -787,9 +1008,15 @@ def main(argv):
     if not entries:
         sys.exit("No reference list found: no References, Bibliography or Sanggunian heading, or nothing under it. Give it with --refs <file>.")
     sources, problems = load_sources(args.sources, args.cache)
-    manual = read_map(args.map, sources) if args.map else {}
+    manual, links = read_map(args.map, sources) if args.map else ({}, {})
     claims, uncited = find_claims(body, entries, numbered)
-    lines, n_missing, n_unlisted, n_year = write_evidence(claims, uncited, sources, problems, manual, args.top, numbered)
+    previous = None
+    if args.previous:
+        if not os.path.isfile(args.previous):
+            sys.exit("%s: no such evidence file. Give the evidence file of the earlier audit." % args.previous)
+        previous = read_previous(args.previous)
+    lines, n_missing, n_unlisted, n_year = write_evidence(claims, uncited, sources, problems, manual, args.top,
+                                                          numbered, links, previous)
     text = "\n".join(lines).rstrip() + "\n"
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)

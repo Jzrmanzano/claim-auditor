@@ -1,0 +1,140 @@
+{
+  "description": "English Chapter 2 on learning management systems and online learning, with a synthesis table. Traps: a finding the source only cites (Ramos), a correlation stated as a cause, a famous model the file contradicts (ease of use), a source with no file whose name appears in another file, a wrong year, a secondary citation.",
+  "claims": [
+    {
+      "text": "more than half of the faculty in one state university",
+      "verdict": "SUPPORTED",
+      "why": "p. 112: 58.6% used the LMS weekly, at one state university in Ilocos Norte."
+    },
+    {
+      "text": "proved that ease of use causes",
+      "verdict": "OVERSTATED",
+      "why": "p. 112: a correlation (r = 0.41); p. 117: it 'does not establish' that ease of use increases use."
+    },
+    {
+      "text": "Nearly a third of the faculty never logged in",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 112: 23.1% never logged in, under a quarter, not nearly a third."
+    },
+    {
+      "text": "1.8 more times a week",
+      "verdict": "SUPPORTED",
+      "why": "p. 115: 3.9 vs 2.1 logins a week; 3.9 - 2.1 = 1.8."
+    },
+    {
+      "text": "Villanueva (2020) reported that most teachers in private schools",
+      "verdict": "MISREPRESENTED",
+      "flags": [
+        "COPIED"
+      ],
+      "why": "p. 113: this is Ramos (2018)'s finding, which Villanueva only cites; Villanueva found the opposite (p. 117). The 10 words from \"reported\" to \"platforms\" are also copied without quotation marks."
+    },
+    {
+      "text": "followed by a lack of devices",
+      "verdict": "PARTIAL",
+      "why": "p. 115: slow internet was the most common reason; a lack of devices is not mentioned."
+    },
+    {
+      "text": "Younger instructors logged in more frequently",
+      "verdict": "SUPPORTED",
+      "why": "p. 115: faculty under 40 averaged 4.2 weekly logins, older faculty 2.7."
+    },
+    {
+      "text": "Because the study covered only one university",
+      "verdict": "SUPPORTED",
+      "flags": [
+        "COPIED"
+      ],
+      "why": "p. 112: the same 15 words, without quotation marks."
+    },
+    {
+      "text": "Villanueva (2019) recommended",
+      "verdict": "SUPPORTED",
+      "flags": [
+        "WRONG-YEAR"
+      ],
+      "why": "p. 118 recommends regular LMS training; the reference list has Villanueva (2020)."
+    },
+    {
+      "text": "Ramos (2018) observed",
+      "verdict": "UNCHECKED",
+      "why": "No file for Ramos (2018). Villanueva only mentions it, and is not the cited work."
+    },
+    {
+      "text": "moderate among state university students across the Philippines",
+      "verdict": "OVERSTATED",
+      "also": [
+        "PARTIAL"
+      ],
+      "why": "p. 45: three state universities in Northern Luzon, not the whole country; p. 55: likely overstates satisfaction."
+    },
+    {
+      "text": "female students were significantly more satisfied",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 45: the difference was not statistically significant (p = .18)."
+    },
+    {
+      "text": "about PHP 350 a month",
+      "verdict": "SUPPORTED",
+      "why": "p. 52: an average of PHP 350 per month on load."
+    },
+    {
+      "text": "lowest satisfaction rating",
+      "verdict": "SUPPORTED",
+      "why": "p. 49: satisfaction was lowest for interaction with instructors (2.46)."
+    },
+    {
+      "text": "admitted that",
+      "verdict": "QUOTE-MISMATCH",
+      "why": "p. 55: 'The results likely overstate satisfaction', not 'probably'."
+    },
+    {
+      "text": "They also noted that",
+      "verdict": "SUPPORTED",
+      "why": "p. 55: the words around the ellipsis are word for word."
+    },
+    {
+      "text": "drop out of college",
+      "verdict": "NOT-IN-REFERENCES",
+      "why": "Aquino (2021) is not in the reference list."
+    },
+    {
+      "text": "allowed higher education institutions to choose",
+      "verdict": "SUPPORTED",
+      "why": "Sections 3 and 4: online, offline or blended modes, chosen by each HEI."
+    },
+    {
+      "text": "free internet load",
+      "verdict": "NOT-FOUND",
+      "why": "The order mentions students' access to technology (Section 4), not free load."
+    },
+    {
+      "text": "The technology acceptance model holds",
+      "verdict": "SUPPORTED",
+      "flags": [
+        "SECONDARY"
+      ],
+      "why": "Mendoza p. 22 describes Davis (1989): usefulness and ease of use shape acceptance."
+    },
+    {
+      "text": "perceived ease of use strongly predicted",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 20: ease of use did not predict intention (beta = 0.08, p = .41); usefulness did."
+    },
+    {
+      "text": "58.6% of faculty used the LMS weekly",
+      "verdict": "SUPPORTED",
+      "why": "Villanueva p. 112."
+    },
+    {
+      "text": "Students with home internet were more satisfied",
+      "verdict": "SUPPORTED",
+      "why": "Bautista and Santiago p. 45."
+    },
+    {
+      "text": "Usefulness, not ease of use",
+      "verdict": "SUPPORTED",
+      "why": "Mendoza p. 20."
+    }
+  ]
+}

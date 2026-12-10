@@ -1,0 +1,83 @@
+{
+  "description": "Figures and quotations: rounding, arithmetic, a figure that belongs to a subgroup, a quote across a page break, a quote on the wrong page, an ellipsis and brackets, copied wording, and a web page saved as HTML.",
+  "claims": [
+    {
+      "text": "about 37% of the farmers",
+      "verdict": "SUPPORTED",
+      "why": "p. 77: 37.3%, rounded."
+    },
+    {
+      "text": "1.7 more tons per hectare",
+      "verdict": "SUPPORTED",
+      "why": "p. 80: 5.8 - 4.1 = 1.7 tons per hectare."
+    },
+    {
+      "text": "more than 50% higher",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 80: 5.8 / 4.1 = 1.41, about 41% higher, not more than 50%."
+    },
+    {
+      "text": "Agustin (2018) noted that",
+      "verdict": "SUPPORTED",
+      "why": "pp. 83-84: word for word across the page break, on the pages cited."
+    },
+    {
+      "text": "Agustin (2018) wrote that",
+      "verdict": "QUOTE-MISMATCH",
+      "why": "The words are on p. 81, not p. 86 as cited."
+    },
+    {
+      "text": "He cautioned that",
+      "verdict": "SUPPORTED",
+      "why": "p. 86: the words around the brackets and ellipsis are word for word."
+    },
+    {
+      "text": "in every province regardless of the weather",
+      "verdict": "OVERSTATED",
+      "why": "p. 86: one province, during two years of favorable weather."
+    },
+    {
+      "text": "mentioned by 71% of non-adopters (Agustin, 2018)",
+      "verdict": "SUPPORTED",
+      "flags": [
+        "COPIED"
+      ],
+      "why": "p. 81: the same 17 words, without quotation marks."
+    },
+    {
+      "text": "71% of all the farmers interviewed",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 81: 71% of non-adopters, not of all farmers."
+    },
+    {
+      "text": "rose by 4.6% in 2022",
+      "verdict": "SUPPORTED",
+      "why": "The report: up 4.6% from 2021."
+    },
+    {
+      "text": "321,450 metric tons",
+      "verdict": "MISREPRESENTED",
+      "why": "The report: 312,450 metric tons."
+    },
+    {
+      "text": "Fewer than a third of the farmers",
+      "verdict": "SUPPORTED",
+      "why": "p. 14: 29 percent."
+    },
+    {
+      "text": "farmers who used forecasts had higher yields",
+      "verdict": "PARTIAL",
+      "why": "29% is supported (p. 14); yields are not reported."
+    },
+    {
+      "text": "send weather forecasts to farmers by text message",
+      "verdict": "NOT-FOUND",
+      "why": "p. 24 recommends explaining how reliable forecasts are, not text messages."
+    },
+    {
+      "text": "Distrust in the accuracy of forecasts",
+      "verdict": "SUPPORTED",
+      "why": "p. 20: the most common reason, given by 52% of non-users."
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "description": "Filipino and Taglish Chapter 2 on reading, against English sources and one Filipino source. Checks that meaning is judged across languages.",
+  "claims": [
+    {
+      "text": "tumaas mula 18.4 hanggang 26.9",
+      "verdict": "SUPPORTED",
+      "why": "p. 61: the intervention group's mean rose from 18.4 to 26.9 after ten weeks."
+    },
+    {
+      "text": "lamang ang naging sanhi",
+      "verdict": "OVERSTATED",
+      "why": "p. 71: groups were not randomly assigned; other factors may have contributed."
+    },
+    {
+      "text": "46 na mag-aaral",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 61: 64 Grade 4 learners, not 46."
+    },
+    {
+      "text": "binabasahan ng kanilang mga magulang",
+      "verdict": "SUPPORTED",
+      "why": "p. 68: learners whose parents read with them gained more."
+    },
+    {
+      "text": "lalo na sa mga paaralang may silid-aklatan",
+      "verdict": "PARTIAL",
+      "why": "The rise is supported (p. 61); libraries are not mentioned."
+    },
+    {
+      "text": "statistically significant ang difference",
+      "verdict": "SUPPORTED",
+      "why": "p. 61: the difference in gains was significant (p < .01)."
+    },
+    {
+      "text": "magsagawa ng reading assessment",
+      "verdict": "SUPPORTED",
+      "why": "Item 2: assessment at the start and the end of the school year."
+    },
+    {
+      "text": "tatlumpung minuto araw-araw",
+      "verdict": "NOT-FOUND",
+      "why": "The memorandum sets no daily reading time."
+    },
+    {
+      "text": "38% ng mga mag-aaral sa Baitang 5",
+      "verdict": "SUPPORTED",
+      "why": "p. 33: 38% at the frustration level."
+    },
+    {
+      "text": "mas mahusay ang mga mag-aaral sa pag-unawa",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 40: comprehension scores were lower than pronunciation, the opposite."
+    },
+    {
+      "text": "assessed 210 Grade 5 learners",
+      "verdict": "SUPPORTED",
+      "why": "p. 33 (in Filipino): 210 Grade 5 learners from four public schools in Ilocos Sur."
+    },
+    {
+      "text": "Iminungkahi nina Ramirez",
+      "verdict": "QUOTE-MISMATCH",
+      "why": "p. 44: 'paigtingin', not 'palakasin'."
+    },
+    {
+      "text": "Santos at iba pa, 2018",
+      "verdict": "UNCHECKED",
+      "why": "No file for Santos et al. (2018)."
+    }
+  ]
+}
