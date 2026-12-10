@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Clearer lines between verdicts.** Two rules settle claims where two verdicts both fit, which runs of the eval judged differently: a sentence that widens what the source studied ("every province regardless of the weather") is `OVERSTATED`, even when the source warns against it; a finding or recommendation the source never makes is `NOT-FOUND` when the source is silent on it, and `MISREPRESENTED` only when the source states something that conflicts with it.
+
 ## 0.3.2 (2026-12-10)
 
 ### Added

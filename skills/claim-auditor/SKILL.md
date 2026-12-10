@@ -88,6 +88,10 @@ A scanned PDF has pictures of pages and no text. If you can see a PDF's pages:
 | `UNCHECKED` | No file, an unreadable file (a scan you could not transcribe), an unreachable web page, or only an abstract that does not cover the claim. Not a judgment: list it under **Sources to get**. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
+When two verdicts seem to fit:
+- **`OVERSTATED`, not `MISREPRESENTED`**, for a sentence that widens what the source studied ("every", "all", "regardless of", "always"), even when the source warns against widening it. Example: the source covers one province in two years of good weather and says yields may differ in drought years; "in every province regardless of the weather" is `OVERSTATED`.
+- **`NOT-FOUND`, not `MISREPRESENTED`**, for a sentence that credits the source with a finding or recommendation it does not make, when the source is silent on it. Example: the source recommends explaining how reliable forecasts are and never mentions text messages; "Reyes recommended sending forecasts by text message" is `NOT-FOUND`, and the fix names what Reyes did recommend. It is `MISREPRESENTED` only when the source states something that conflicts with the sentence: the opposite result, another figure, or someone else's finding.
+
 Add these flags to any verdict when they apply:
 - `SECONDARY`: an "as cited in" (or "na sinipi sa", "binanggit ni") citation. You can only check that the citing source says it. Tell the student that panels often ask for the original, and to read and cite it if they can get it.
 - `WRONG-YEAR`: the year in the text differs from the reference list ("Santos (2018)", but the list has Santos (2019)). The script checks the claim against the listed work. Tell the student to fix whichever year is wrong. If that file does not say it, the text may mean another work by the same author that is missing from the list: say so, rather than calling it `NOT-FOUND`.
