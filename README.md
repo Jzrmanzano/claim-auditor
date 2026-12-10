@@ -118,7 +118,7 @@ The script does the matching. The agent only reads the evidence, so a long chapt
 | `UNCHECKED` | No file for the source. Not a judgment. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
-Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `COPIED` for unquoted copied wording.
+Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR` when the year in the text differs from the reference list, `COPIED` for unquoted copied wording.
 
 ## FAQ
 

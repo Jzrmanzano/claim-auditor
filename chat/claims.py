@@ -45,7 +45,14 @@ SECONDARY = re.compile(r"%s|\bin [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\)" % refs.CITED
 NEEDS_CITATION = re.compile(
     r"\b(?:studies (?:show|have shown|found|reveal)|research (?:shows|has shown|suggests|indicates)|according to|"
     r"experts? (?:say|agree|believe)|it (?:has been|was) (?:found|reported|shown)|statistics show|data (?:from|show)|"
-    r"many (?:researchers|scholars|authors)|previous (?:studies|research)|recent (?:studies|research|reports?))\b", re.I)
+    r"many (?:researchers|scholars|authors)|previous (?:studies|research)|recent (?:studies|research|reports?)|"
+    # The same in Filipino: "ayon sa mga pag-aaral", "ipinakita ng pananaliksik", "batay sa datos", "ayon kay"
+    r"ayon (?:kay|kina)|ayon sa (?:mga |isang )?(?:pag-aaral|pananaliksik|mananaliksik|eksperto|dalubhasa|datos|ulat|estadistika)|"
+    r"(?:ipinakita|ipinapakita|ipinakikita|napatunayan|pinatunayan|natuklasan|iniulat|sinasabi) ng (?:mga |isang )?"
+    r"(?:pag-aaral|pananaliksik|mananaliksik|eksperto|dalubhasa|datos|ulat|estadistika)|"
+    r"(?:lumabas|batay) sa (?:mga |isang )?(?:pag-aaral|pananaliksik|datos|ulat|estadistika)|"
+    r"(?:maraming|naunang|nakaraang|kamakailang) (?:mga )?(?:pag-aaral|pananaliksik|mananaliksik))\b"
+    r"(?!\s+na\s+ito\b)", re.I)  # "ayon sa pag-aaral na ito": the student's own study
 STOPWORDS = set("""a an and are as at be been being but by can could did do does for from had has have he her his how i if in
 into is it its may might more most must not of on or our over she should so such than that the their them then there these
 they this those through to under up upon was we were what when where which while who will with would also however thus
@@ -193,7 +200,7 @@ def abbreviates(abbr, name):
 class Claim:
     def __init__(self, cid, loc, sentence):
         self.id, self.loc, self.sentence = cid, loc, sentence
-        self.cites = []  # (label, entry or None)
+        self.cites = []  # (label, entry or None, the listed years when the year differs, or None)
         self.secondary = bool(SECONDARY.search(sentence))
         self.quotes = [q.strip() for q in QUOTE.findall(sentence) if len(q.split()) >= 4]
         self.numbers = numbers_in(sentence)
@@ -203,13 +210,14 @@ def find_claims(body_lines, entries, numbered):
     chunks = draft_chunks(body_lines)
     _, aliases = refs.author_date_citations(chunks)
     by_number = {e.number: e for e in entries if e.number is not None}
+    first_authors = [(refs.name_key(refs.clean_author(e.authors)), e) for e in entries]
     claims, uncited = [], []
     for loc, text in chunks:
         for sentence in split_sentences(text):
             labels = []
             if numbered:
                 for n in sorted(refs.numbered_citations([(loc, sentence)])):
-                    labels.append(("[%d]" % n, by_number.get(n)))
+                    labels.append(("[%d]" % n, by_number.get(n), None))
             else:
                 found, local = refs.author_date_citations([(loc, sentence)])
                 aliases.update(local)
@@ -220,10 +228,18 @@ def find_claims(body_lines, entries, numbered):
                     seen.add((key, year))
                     keys = [key] + [aliases[a] for a in aliases if refs.name_key(a) == key]
                     same = [e for e in entries if any(k in e.keys for k in keys) and e.year and refs.base_year(e.year) == year]
+                    abbr = display.split(" (")[0].split()[-1]
                     if not same:  # "DepEd", "CHED", "DOH": an abbreviation of an organization in the list
-                        abbr = display.split(" (")[0].split()[-1]
                         same = [e for e in entries if e.year and refs.base_year(e.year) == year and abbreviates(abbr, e.authors)]
-                    labels.append((display, same[0] if len(same) == 1 else (same or [None])[0]))
+                    differs = None
+                    if not same:
+                        # "Santos (2018)" with only "Santos, J. (2019)" listed: a wrong year, not a missing source.
+                        # Only the first author counts, so "Cruz (2018)" is not taken for "Reyes & Cruz (2021)".
+                        other = [e for k, e in first_authors if k in keys or abbreviates(abbr, e.authors)]
+                        if other:
+                            differs = "; ".join(sorted({e.short() for e in other}))
+                            same = other if len(other) == 1 else []  # several: which one is unclear
+                    labels.append((display, same[0] if len(same) == 1 else (same or [None])[0], differs))
             if labels:
                 claim = Claim("A%d" % (len(claims) + 1), loc, sentence)
                 claim.cites = labels
@@ -505,7 +521,7 @@ def number_check(value, src):
 
 
 def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
-    cache, missing_files, no_entry = {}, {}, {}
+    cache, missing_files, no_entry, year_differs = {}, {}, {}, {}
     out = []
     for c in claims:
         out.append("## %s · %s" % (c.id, c.loc))
@@ -514,12 +530,18 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
         out.append("")
         if c.secondary:
             out.append("- **Secondary citation** (\"as cited in\"): the file can show only what the citing source says.")
-        for label, entry in c.cites:
+        for label, entry, differs in c.cites:
             src, how = resolve(entry, label, sources, manual, cache)
-            ref = trim(entry.text, 160) if entry else "NOT IN THE REFERENCE LIST"
+            ref = trim(entry.text, 160) if entry else "NO ENTRY WITH THIS YEAR" if differs else "NOT IN THE REFERENCE LIST"
             out.append("- **%s** → %s" % (label, ref))
+            if differs:
+                year_differs.setdefault(label, (differs, c.id))
+                out.append("  - **Year differs**: the reference list has %s.%s" % (differs, (
+                    " Checked against that work; if the text means another work by the same author, that one is missing "
+                    "from the list." if entry else " Several works by this author: fix the year to show which one.")))
             if entry is None and not src:
-                no_entry[label] = c.id
+                if not differs:
+                    no_entry[label] = c.id
                 continue
             if not src:
                 why = " (%s)" % how if how else ""
@@ -553,11 +575,14 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
     if no_entry:
         head += ["## Cited in the text but not in the reference list", ""]
         head += ["- %s (first in %s)" % (label, cid) for label, cid in no_entry.items()] + [""]
+    if year_differs:
+        head += ["## Year differs from the reference list", ""]
+        head += ["- %s: the list has %s (first in %s)" % (label, listed, cid) for label, (listed, cid) in year_differs.items()] + [""]
     if uncited:
         head += ["## Sentences that may need a citation (no citation, but they report what research or data says)", ""]
         head += ["- %s: %s" % (loc, trim(s, 200)) for loc, s in uncited[:40]] + [""]
     head += ["## Claims", ""]
-    return head + out, len(missing_files), len(no_entry)
+    return head + out, len(missing_files), len(no_entry), len(year_differs)
 
 
 def check_sentence(args):
@@ -630,15 +655,15 @@ def main(argv):
     sources, problems = load_sources(args.sources, args.cache)
     manual = read_map(args.map, sources) if args.map else {}
     claims, uncited = find_claims(body, entries, numbered)
-    lines, n_missing, n_unlisted = write_evidence(claims, uncited, sources, problems, manual, args.top, numbered)
+    lines, n_missing, n_unlisted, n_year = write_evidence(claims, uncited, sources, problems, manual, args.top, numbered)
     text = "\n".join(lines).rstrip() + "\n"
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print("wrote %s: %d cited sentences, %d source files read, %d cited sources with no file, "
-              "%d citations not in the references, %d sentences that may need a citation."
-              % (args.out, len(claims), len(sources), n_missing, n_unlisted, len(uncited)))
+              "%d citations not in the references, %d with a year that differs, %d sentences that may need a citation."
+              % (args.out, len(claims), len(sources), n_missing, n_unlisted, n_year, len(uncited)))
     else:
         sys.stdout.write(text)
     return 0

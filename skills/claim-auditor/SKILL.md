@@ -45,9 +45,10 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
 
 Add these flags to any verdict when they apply:
 - `SECONDARY`: an "as cited in" (or "na sinipi sa", "binanggit ni") citation. You can only check that the citing source says it. Tell the student that panels often ask for the original, and to read and cite it if they can get it.
+- `WRONG-YEAR`: the year in the text differs from the reference list ("Santos (2018)", but the list has Santos (2019)). The script checks the claim against the listed work. Tell the student to fix whichever year is wrong. If that file does not say it, the text may mean another work by the same author that is missing from the list: say so, rather than calling it `NOT-FOUND`.
 - `COPIED`: the script found a long run of the source's words without quotation marks. Even with a citation, many schools treat this as plagiarism: the student should quote it or rewrite it in their own words.
 
-**Fix first** order: `MISREPRESENTED`, `QUOTE-MISMATCH`, `NOT-IN-REFERENCES`, `COPIED`, `OVERSTATED`, `NOT-FOUND`, `PARTIAL`. Within a verdict, claims the conclusion or the statement of the problem rely on come first.
+**Fix first** order: `MISREPRESENTED`, `QUOTE-MISMATCH`, `NOT-IN-REFERENCES`, `WRONG-YEAR`, `COPIED`, `OVERSTATED`, `NOT-FOUND`, `PARTIAL`. Within a verdict, claims the conclusion or the statement of the problem rely on come first.
 
 ## One sentence
 For `/audit-claim` or "does this source say X?": check one sentence against one file (or every file in a folder) without a draft:
