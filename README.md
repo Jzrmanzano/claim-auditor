@@ -32,7 +32,7 @@ Claim Auditor opens the source first.
 | 🔢 **Checks quotes and figures word for word** | A script finds each quote and figure in the source and gives the page, or the closest wording when it is not there. |
 | ⚖️ **Catches overstated findings** | "Proved" for "suggests", a cause from a correlation, "every university" from one campus. |
 | ✂️ **Flags copied wording** | A long run of the source's words without quotation marks is flagged even when it is cited. |
-| 🇵🇭 **Built for local theses** | Handles "as cited in", DepEd, CHED and DOH abbreviations, local journals and theses, and drafts in English, Filipino or Taglish. |
+| 🇵🇭 **Built for local theses** | Handles "as cited in" and "na sinipi sa", "at iba pa", DepEd, CHED and DOH abbreviations, local journals and theses, and drafts in English, Filipino or Taglish. |
 | 🧾 **Tells you what it could not check** | A source with no file is listed as `UNCHECKED`, never guessed from memory. |
 
 ## See it in action
@@ -118,13 +118,13 @@ The script does the matching. The agent only reads the evidence, so a long chapt
 | `UNCHECKED` | No file for the source. Not a judgment. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
-Flags: `SECONDARY` for "as cited in" citations, `COPIED` for unquoted copied wording.
+Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `COPIED` for unquoted copied wording.
 
 ## FAQ
 
 **Does it look up papers online?** No. It checks only the files you give it, so nothing is judged from an AI's memory of a paper. If your agent can fetch web pages, it can save a cited web page into your sources folder first.
 
-**My file names are messy. Will it still match?** Usually: it matches by author, year and title from the first page. If it picks the wrong file, add a line like `Santos 2019 = scan-003.pdf` to a sources map and run it again.
+**My file names are messy. Will it still match?** Usually: it matches by author, year and title from the first page. A file that never names the author is not used, even with a similar title: the evidence points to it, and you confirm it. If it picks the wrong file, add a line like `Santos 2019 = scan-003.pdf` to a sources map and run it again.
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
 

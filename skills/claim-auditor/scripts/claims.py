@@ -36,11 +36,12 @@ SOURCE_TYPES = (".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm")
 MARKER = refs.MARKER
 HEADING = refs.HEADING
 ABBREV = re.compile(r"\b(?:et al|e\.g|i\.e|vs|pp|p|Dr|Mr|Ms|Mrs|No|Nos|Fig|Figs|cf|St|Sta|Vol|ed|eds|Jr|Sr|Inc|Co|Ltd)\.|\b[A-Z]\.")
-SENTENCE_END = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+(?=[\"“(\[]?[A-Z0-9])")
+SENTENCE_GAP = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+")
+PARTICLE = re.compile(refs.PARTICLE)
 QUOTE = re.compile(r"[\"“]([^\"“”]{12,600}?)[\"”]")
 NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s?%| percent)?(?![\w])")
 CITATION_TEXT = re.compile(r"\([^()]*\b(?:1[5-9]\d\d|20\d\d|n\.\s?d)[^()]*\)|\[\d[\d,\s–—-]*\]")
-SECONDARY = re.compile(r"\b(?:as cited in|cited in|as quoted in|in [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\))", re.I)
+SECONDARY = re.compile(r"%s|\bin [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\)" % refs.CITED_IN.pattern, re.I)
 NEEDS_CITATION = re.compile(
     r"\b(?:studies (?:show|have shown|found|reveal)|research (?:shows|has shown|suggests|indicates)|according to|"
     r"experts? (?:say|agree|believe)|it (?:has been|was) (?:found|reported|shown)|statistics show|data (?:from|show)|"
@@ -97,9 +98,26 @@ def number_pattern(value):
     return re.compile(r"(?<![\w.])%s(?!\d)" % body)
 
 
+def starts_sentence(piece):
+    """A sentence starts with a capital (in any script), a figure, or a name like "dela Cruz"."""
+    s = piece.lstrip("\"“([")
+    if not s:
+        return False
+    if s[0].isdigit() or (s[0].isalpha() and not s[0].islower()):
+        return True
+    m = PARTICLE.match(s)
+    return bool(m) and s[m.end():m.end() + 1].isupper()
+
+
 def split_sentences(text):
     protected = ABBREV.sub(lambda m: m.group(0).replace(".", "\x00"), text)
-    return [s.replace("\x00", ".").strip() for s in SENTENCE_END.split(protected) if s.strip()]
+    out = []
+    for piece in SENTENCE_GAP.split(protected):
+        if out and not starts_sentence(piece):
+            out[-1] += " " + piece  # "approx. half": lower case after a full stop is not a new sentence
+        else:
+            out.append(piece)
+    return [s.replace("\x00", ".").strip() for s in out if s.strip()]
 
 
 def trim(text, limit):
@@ -249,6 +267,9 @@ class Source:
         flush()
         self.pages = [(p or "no page numbers", norm(" ".join(t))) for p, t in page_text.items()]
         self.head = norm(text[:4000])
+        self.head_names = refs.author_keys(text[:4000])  # runs of whole words, to find an author's name
+        self.head_abbrs = {w for w in re.findall(r"[^\W\d_]+", text[:4000])  # "DepEd", "DOH", as written
+                           if re.fullmatch(r"[A-Z][A-Za-z]{1,9}", w) and sum(ch.isupper() for ch in w) >= 2}
         self.df = {}
         self.passage_terms = []
         for _, p in self.passages:
@@ -320,16 +341,42 @@ def entry_title(entry):
     return [w for w in terms(title) if len(w) > 3][:12]
 
 
+INITIAL = re.compile(r"\b[%s]\." % refs.CAP)
+
+
+def author_names(entry):
+    """The authors' names without initials, as letter keys: "Reyes, A., & Cruz, B." -> {"reyes", "cruz"},
+    "M. Bautista" -> {"bautista"}. A list with no initials is one organization: "Department of
+    Science and Technology" stays whole, so "technology" alone is not a name."""
+    text = re.sub(r"['’]", "", entry.authors)
+    pieces = re.split(r"\s*(?:&|,|;|\band\b)\s*", text) if INITIAL.search(text) else [text]
+    out = set()
+    for piece in pieces:
+        words = [w for w in re.findall(r"[^\W\d_]+", refs.fold(piece)) if len(w) > 1 or not w.isascii()]
+        if words:
+            out.add("".join(words))
+    return out
+
+
+def names_organization(entry, words):
+    """True if one of the words abbreviates an organization author: "DepEd", "DOH"."""
+    return not INITIAL.search(entry.authors) and any(abbreviates(w, entry.authors) for w in words if len(w) >= 3)
+
+
 def match_score(entry, src):
+    """(score, names the author) for a source file against a reference entry. Only a file that names
+    one of the authors (in its file name or near the top) can be matched: a similar title is not enough."""
     fname = norm(os.path.splitext(src.name)[0]).replace("_", " ").replace("-", " ")
-    score = 0
-    if any(k and k in refs.name_key(fname) for k in entry.keys):
-        score += 3
+    fwords = re.findall(r"[^\W\d_]+", fname)
+    fnames, fjoined = refs.author_keys(fname), "".join(fwords)
+    names = author_names(entry)
+    # Whole words, so "Tan" is not found in "santos"; a long name also inside "ReyesCruz2021".
+    in_fname = (any(k in fnames or (len(k) >= 5 and k in fjoined) for k in names)
+                or names_organization(entry, [w.upper() for w in fwords]))
+    in_head = any(k in src.head_names for k in names) or names_organization(entry, src.head_abbrs)
+    score = 3 * in_fname + 2 * in_head
     year = refs.base_year(entry.year) if entry.year else None
     if year and year in fname:
-        score += 2
-    head_key = refs.name_key(src.head)
-    if any(k and len(k) > 2 and k in head_key for k in entry.keys):
         score += 2
     if year and year in src.head:
         score += 1
@@ -338,7 +385,9 @@ def match_score(entry, src):
         head_terms = set(terms(src.head))
         overlap = sum(1 for w in title if w in head_terms) / len(title)
         score += 5 if overlap >= 0.7 else 3 if overlap >= 0.5 else 0
-    return score
+    # An entry whose authors could not be read needs at least its year in the file.
+    named = in_fname or in_head or (not names and bool(year) and (year in fname or year in src.head))
+    return score, named
 
 
 def read_map(path, sources):
@@ -373,13 +422,21 @@ def resolve(entry, label, sources, manual, cache):
         return None, None
     if id(entry) in cache:
         return cache[id(entry)]
-    scored = sorted(((match_score(entry, s), s) for s in sources), key=lambda x: -x[0])
+    scored = [(score, named, s) for s in sources for score, named in [match_score(entry, s)]]
+    fits = sorted(((score, s) for score, named, s in scored if named), key=lambda x: -x[0])
     result = (None, None)
-    if scored and scored[0][0] >= 4 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
-        result = (scored[0][1], "matched (score %d)" % scored[0][0])
-    elif scored and scored[0][0] >= 4:
-        tied = [s.name for sc, s in scored if sc == scored[0][0]]
+    if fits and fits[0][0] >= 4 and (len(fits) == 1 or fits[0][0] > fits[1][0]):
+        result = (fits[0][1], "matched (score %d)" % fits[0][0])
+    elif fits and fits[0][0] >= 4:
+        tied = [s.name for sc, s in fits if sc == fits[0][0]]
         result = (None, "ambiguous: " + ", ".join(tied[:3]))
+    else:
+        # A file with a similar title that does not name the author is shown, never used.
+        near = sorted(((score, s) for score, named, s in scored if not named and score >= 4), key=lambda x: -x[0])
+        if near:
+            line = re.sub(r"\s*\(((?:1[5-9]|20)\d\d[a-z]?)\)$", r" \1", label)  # "Santos (2019)" -> "Santos 2019"
+            result = (None, "`%s` has a similar title but does not name the author; if it is this source, "
+                            "add `%s = %s` to a sources map" % (near[0][1].name, line, near[0][1].name))
     cache[id(entry)] = result
     return result
 

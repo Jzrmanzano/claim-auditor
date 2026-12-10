@@ -28,15 +28,36 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 REF_TITLE = re.compile(r"^(?:[\dIVXivx]+[.)]?\s+)?(?:references?(?:\s+cited|\s+list)?|bibliography|literature\s+cited|works\s+cited)$", re.I)
 AFTER_REFS = re.compile(r"^(?:append|curriculum vitae|about the (?:author|researcher)|biographical)", re.I)
 
+
+def capitals():
+    """The letters a name can start with, for a character class: capitals in any script, and the
+    letters of scripts that have no capitals (Chinese, Japanese, Korean, Arabic, Thai...)."""
+    ranges, start = [], None
+    for c in range(0xC0, 0x10001):
+        ok = c < 0x10000 and chr(c).isalpha() and not chr(c).islower()
+        if ok and start is None:
+            start = c
+        elif not ok and start is not None:
+            ranges.append(re.escape(chr(start)) + ("-" + re.escape(chr(c - 1)) if c - 1 > start else ""))
+            start = None
+    return "A-Z" + "".join(ranges)
+
+
+CAP = capitals()
 YEAR = r"(?:1[5-9]\d\d|20\d\d)[a-z]?"
 ND = r"n\.\s?d\.?"
 YEARS = r"(?:%s|%s)(?:\s*,\s*(?:%s|%s))*" % (YEAR, ND, YEAR, ND)
 PAGE_TAIL = r"(?:\s*,\s*(?:pp?|para|paras|ch|chap|sec|slide)\.?\s*[\w–-]+.*)?"
 PARTICLE = r"(?:(?:[Dd]e(?:\s+(?:la|los|las))?|[Dd]el|[Dd]ela|[Dd]ella|[Dd]elos|[Vv]an(?:\s+der)?|[Vv]on|[Dd]a|[Dd]i|[Dd]u|[Ll]e|[Ll]a|[Ss]an|[Ss]ta?\.)\s+)"
-NAME = r"[A-ZÀ-Þ][^\W\d_]*(?:['’-][^\W\d_]+)*"
+NAME = r"[%s][^\W\d_]*(?:['’-][^\W\d_]+)*" % CAP
+# "et al." in English and Filipino; "and" is "at" in Filipino ("Reyes at Cruz", "Reyes at iba pa").
+ETAL = r"(?:et\.?\s*al\.?|at\s+iba\s+pa|at\s+mga\s+kasama)"
+AND = r"(?:and|&|at)"
+# "as cited in" in English and Filipino ("na sinipi sa", "binanggit ni").
+CITED_IN = re.compile(r"\b(?:as\s+)?(?:cited|quoted)\s+in\b|\b(?:na\s+)?(?:sinipi|binanggit|binabanggit)\s+(?:sa|ni|nina|kay|kina)\b", re.I)
 NARRATIVE = re.compile(
-    r"(?<![\w'’-])(?P<auth>%s*%s)(?:\s+(?:and|&)\s+%s*%s)?(?:\s+et\.?\s*al\.?)?(?:['’]s?)?\s+\((?P<years>%s)%s\)"
-    % (PARTICLE, NAME, PARTICLE, NAME, YEARS, PAGE_TAIL))
+    r"(?<![\w'’-])(?P<auth>%s*%s)(?:\s+%s\s+%s*%s)?(?:\s+%s)?(?:['’]s?)?\s+\((?P<years>%s)%s\)"
+    % (PARTICLE, NAME, AND, PARTICLE, NAME, ETAL, YEARS, PAGE_TAIL))
 PAREN = re.compile(r"\(([^()]{2,400})\)")
 PIECE = re.compile(r"^(?P<auth>[^\d]+?)[,\s]\s*(?P<years>%s)%s\s*$" % (YEARS, PAGE_TAIL))
 LEAD_IN = re.compile(r"^\s*(?:e\.g\.,?|i\.e\.,?|see also|see|cf\.|for example,?|also)\s+", re.I)
@@ -46,8 +67,8 @@ NUMBERED = re.compile(r"^\s*(?:\[(\d{1,4})\]|(\d{1,4})\.)\s+\S")
 NUMBER_PREFIX = re.compile(r"^\s*(?:\[\d{1,4}\]|\d{1,4}\.)\s+")
 YEAR_PAREN = re.compile(r"\((?:(1[5-9]\d\d|20\d\d)[a-z]?(?:[,/][^)]*)?|(%s))\)" % ND, re.I)
 YEAR_BARE = re.compile(r"\b(1[5-9]\d\d|20\d\d)\b")
-AUTHOR_START = re.compile(r"^%s*%s(?:[\s-]+%s*%s){0,3}\s*,\s*(?:[A-Z]\.|[A-Z][^\W\d_]+)" % (PARTICLE, NAME, PARTICLE, NAME))
-ORG_START = re.compile(r"^[A-Z][^.()]{2,150}?\.?\s*\((?:1[5-9]\d\d|20\d\d|n\.\s?d)", re.I)
+AUTHOR_START = re.compile(r"^%s*%s(?:[\s-]+%s*%s){0,3}\s*,\s*(?:[%s]\.|[%s][^\W\d_]+)" % (PARTICLE, NAME, PARTICLE, NAME, CAP, CAP))
+ORG_START = re.compile(r"^[%s][^.()]{2,150}?\.?\s*\((?:1[5-9]\d\d|20\d\d|n\.\s?d)" % CAP, re.I)
 # Capitalised words that come before a year in brackets without being an author.
 NOT_AUTHORS = {
     "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
@@ -58,22 +79,27 @@ NOT_AUTHORS = {
 }
 
 
+# Latin letters that have no accent to strip: "Łukasz" -> "lukasz", "Søren" -> "soren".
+PLAIN = str.maketrans({"ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ı": "i",
+                       "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ß": "ss"})
+
+
 def fold(text):
     """Lower case without accents: "García" -> "garcia"."""
     text = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return "".join(c for c in text if not unicodedata.combining(c)).translate(PLAIN).lower()
 
 
 def name_key(name):
-    """"dela Cruz" and "De la Cruz" -> "delacruz"; "Santos et al." -> "santos"."""
-    name = re.sub(r"\bet\.?\s*al\.?", "", name)
+    """"dela Cruz" and "De la Cruz" -> "delacruz"; "Santos et al." -> "santos". Letters in any script."""
+    name = re.sub(r"\b" + ETAL, "", name)
     name = re.sub(r"['’]s?\s*$", "", name.strip())
-    return "".join(re.findall(r"[a-z]+", fold(name)))
+    return "".join(re.findall(r"[^\W\d_]+", fold(name)))
 
 
 def author_keys(author_part):
     """Every run of up to eight words in the authors, run together, so any author's name matches."""
-    words = re.findall(r"[a-z]+", fold(re.sub(r"['’]", "", author_part)))
+    words = re.findall(r"[^\W\d_]+", fold(re.sub(r"['’]", "", author_part)))
     return {"".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, min(len(words), i + 8) + 1)}
 
 
@@ -243,15 +269,17 @@ def snippet(text, start, end):
 
 
 def clean_author(auth):
-    """The first author: "Cruz & Reyes" -> "Cruz", "Santos et al." -> "Santos"."""
-    auth = re.sub(r"\bet\.?\s*al\.?", "", auth).strip(" ,;")
-    auth = re.split(r"\s*(?:&|,|\band\b)\s*", auth)[0]
+    """The first author: "Cruz & Reyes" -> "Cruz", "Santos et al." and "Santos at iba pa" -> "Santos"."""
+    auth = re.sub(r"\b" + ETAL, "", auth).strip(" ,;")
+    auth = re.split(r"\s*(?:&|,|\band\b|\bat\b)\s*", auth)[0]
     return re.sub(r"['’]s?$", "", auth)
 
 
 def usable(auth):
-    words = auth.split()
-    return bool(words) and len(words) <= 12 and fold(words[0]).strip(".,") not in NOT_AUTHORS and len(name_key(auth)) >= 2
+    words, key = auth.split(), name_key(auth)
+    # Two letters at least, except in scripts like Chinese, where one character can be a name.
+    return (bool(words) and len(words) <= 12 and fold(words[0]).strip(".,") not in NOT_AUTHORS
+            and (len(key) >= 2 or (key != "" and not key.isascii())))
 
 
 def acronym_of(words):
@@ -273,8 +301,8 @@ def author_date_citations(body_chunks):
                                   snippet(text, m.start(), m.end())))
         for m in PAREN.finditer(text):
             for piece in m.group(1).split(";"):
-                if re.search(r"\bas cited in\b", piece, re.I):
-                    piece = re.split(r"\bas cited in\b", piece, flags=re.I)[-1]
+                if CITED_IN.search(piece):  # only the citing source can be checked
+                    piece = CITED_IN.split(piece)[-1]
                 previous = None
                 while previous != piece:
                     previous, piece = piece, LEAD_IN.sub("", piece)

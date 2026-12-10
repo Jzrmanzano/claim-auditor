@@ -112,6 +112,75 @@ test('organization abbreviations match their full names', { skip: !PY && 'no Pyt
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
 
+test('Filipino and non-Latin citations resolve to their references', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Kabanata 2', '',
+    'Mas gusto ng mga estudyante ang online (Reyes at iba pa, 2021).',
+    'Pumayag ang mga guro (Mendoza, 2020, na sinipi sa Garcia, 2020).',
+    'Bumilis ang proseso. dela Cruz (2020) studied enrollment in Ilocos.',
+    'Иванов (2015) reported lower costs. The same held in Beijing (王小明, 2018).',
+    'Ávila (2019) disagreed (Reyes at Cruz, 2021).', '',
+    '# References', '',
+    'Ávila, R. (2019). Desacuerdo.', '',
+    'dela Cruz, J. (2020). Enrollment in Ilocos.', '',
+    'Garcia, A. (2020). Teachers.', '',
+    'Reyes, A., & Cruz, B. (2021). Online enrollment.', '',
+    'Иванов, И. И. (2015). Затраты.', '',
+    '王小明. (2018). 标题.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.doesNotMatch(out, /not in the reference list/i);
+  // "at iba pa" is "et al."
+  assert.match(block(out, 'A1'), /Reyes \(2021\)\*\* → Reyes, A\., & Cruz, B\. \(2021\)/);
+  // "na sinipi sa" is "as cited in": only the citing source is checked.
+  assert.match(block(out, 'A2'), /Secondary citation/);
+  assert.match(block(out, 'A2'), /Garcia \(2020\)\*\* → Garcia, A\. \(2020\)/);
+  assert.doesNotMatch(block(out, 'A2'), /\*\*Mendoza/);
+  // A sentence that starts with "dela Cruz" is a sentence of its own.
+  assert.match(block(out, 'A3'), /^## A3 · .*\r?\n\r?\n> dela Cruz \(2020\) studied/);
+  // Names in Cyrillic and Chinese, and an accented capital that starts a sentence.
+  assert.match(block(out, 'A4'), /Иванов \(2015\)\*\* → Иванов, И\. И\. \(2015\)/);
+  assert.match(block(out, 'A5'), /王小明 \(2018\)\*\* → 王小明\. \(2018\)/);
+  assert.match(block(out, 'A6'), /Ávila \(2019\)\*\* → Ávila, R\./);
+  assert.match(block(out, 'A6'), /Reyes \(2021\)\*\* → Reyes, A\., & Cruz, B\./);
+});
+
+test('a file is matched only when it names the author, never on a similar title alone', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const src = path.join(dir, 'sources');
+  fs.mkdirSync(src);
+  const write = (name, text) => fs.writeFileSync(path.join(src, name), text);
+  write('scan-003.md', '# Effects of online enrollment on waiting time\n\nJose Santos, 2019\n\nWaiting time fell.\n');
+  write('deped-order-3-2022.md', '# DepEd Order No. 3, s. 2022\n\nGuidelines on digital school records.\n');
+  write('ReyesCruz2021.md', '# Student preferences for online services\n\n62% preferred online enrollment.\n');
+  write('cruz-paper.md', '# Enrollment in Ilocos\n\nJ. De la Cruz (2020)\n\nEnrollment rose.\n');
+  write('rights-of-students.md', '# Rights of students in enrollment\n\nM. Santos (2017)\n\nEnrollment is a right.\n');
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '',
+    'Waiting time fell (Santos, 2019). Schools keep digital records (DepEd, 2022).',
+    'Most students preferred online enrollment (Reyes & Cruz, 2021). Enrollment rose (dela Cruz, 2020).',
+    'Enrollment is a right (Tan, 2017).', '',
+    '# References', '',
+    'dela Cruz, J. (2020). Enrollment in Ilocos.', '',
+    'Department of Education. (2022). DepEd Order No. 3, s. 2022: Guidelines on digital school records.', '',
+    'Reyes, A., & Cruz, B. (2021). Student preferences for online services.', '',
+    'Santos, J. (2019). Effects of online enrollment on waiting time.', '',
+    'Tan, C. (2017). Rights of students in enrollment.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', src]);
+  // A messy file name, with the author on the first page.
+  assert.match(block(out, 'A1'), /`scan-003\.md` \(matched/);
+  // An organization named by its abbreviation in the file name.
+  assert.match(block(out, 'A2'), /`deped-order-3-2022\.md` \(matched/);
+  // Authors run together in the file name.
+  assert.match(block(out, 'A3'), /`ReyesCruz2021\.md` \(matched/);
+  // "dela Cruz" in the reference list, "De la Cruz" in the file.
+  assert.match(block(out, 'A4'), /`cruz-paper\.md` \(matched/);
+  // Same title, but by Santos: "Tan" is not found inside "santos", so the file is offered, not used.
+  assert.match(block(out, 'A5'), /none found\*\* \(`rights-of-students\.md` has a similar title but does not name the author; if it is this source, add `Tan 2017 = rights-of-students\.md` to a sources map\)/);
+  assert.match(out, /## Cited sources with no file[\s\S]*Tan, C\. \(2017\)[\s\S]*claims A5/);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
