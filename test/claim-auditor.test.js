@@ -181,6 +181,36 @@ test('a file is matched only when it names the author, never on a similar title 
   assert.match(out, /## Cited sources with no file[\s\S]*Tan, C\. \(2017\)[\s\S]*claims A5/);
 });
 
+test('a wrong year points to the listed work, and Filipino research claims need a citation', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Kabanata 2', '',
+    'Mas mabilis ang online enrollment (Santos, 2018).', '',
+    'Mas gusto ng mga estudyante ang online (Lim, 2020).', '',
+    'Bumaba ang gastos (Cruz, 2018).', '',
+    'Ayon sa mga pag-aaral, mas gusto ng mga estudyante ang online enrollment.', '',
+    'Ayon sa pag-aaral na ito, 80% ang sang-ayon.', '',
+    '# References', '',
+    'Lim, R. (2016). An earlier study.', '',
+    'Lim, R., Ramos, P., & Villanueva, J. (2018). Design and evaluation of an online enrollment system for a state university.', '',
+    'Reyes, A., & Cruz, B. (2021). Student preferences for online services in state universities.', '',
+    'Santos, J. (2019). Effects of online enrollment on student waiting time.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]);
+  // One work by the author: the year is flagged and the claim is still checked against that work's file.
+  assert.match(block(out, 'A1'), /Santos \(2018\)\*\* → Santos, J\. \(2019\)/);
+  assert.match(block(out, 'A1'), /Year differs\*\*: the reference list has Santos, J \(2019\)\. Checked against that work/);
+  assert.match(block(out, 'A1'), /`santos-2019\.md` \(matched/);
+  // Two works by the author: which one is meant is unclear, so nothing is checked.
+  assert.match(block(out, 'A2'), /Lim \(2020\)\*\* → NO ENTRY WITH THIS YEAR/);
+  assert.match(block(out, 'A2'), /Several works by this author/);
+  assert.match(out, /## Year differs from the reference list\s+- Santos \(2018\): the list has Santos, J \(2019\) \(first in A1\)\s+- Lim \(2020\): the list has Lim, R \(2016\); Lim, R\., Ramos, P\., & Villanueva, J \(2018\) \(first in A2\)/);
+  // A second author is not taken for the first: Cruz (2018) is not Reyes & Cruz (2021).
+  assert.match(out, /## Cited in the text but not in the reference list\s+- Cruz \(2018\) \(first in A3\)/);
+  // "Ayon sa mga pag-aaral" needs a citation; "ayon sa pag-aaral na ito" is the student's own study.
+  assert.match(out, /may need a citation[^\n]*\r?\n\r?\n- Kabanata 2: Ayon sa mga pag-aaral, mas gusto/);
+  assert.doesNotMatch(out, /- Kabanata 2: Ayon sa pag-aaral na ito/);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
