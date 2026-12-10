@@ -1,0 +1,18 @@
+{
+  "name": "claim-auditor",
+  "version": "0.1.0",
+  "description": "Check that your cited sources actually say what your thesis or paper says they say: misquotes, wrong figures, overstated findings and copied wording, with page numbers.",
+  "author": {
+    "name": "Jed Mizar Manzano"
+  },
+  "homepage": "https://github.com/Jzrmanzano/claim-auditor",
+  "repository": "https://github.com/Jzrmanzano/claim-auditor",
+  "license": "MIT",
+  "keywords": [
+    "citations",
+    "thesis",
+    "literature-review",
+    "academic-integrity",
+    "education"
+  ]
+}

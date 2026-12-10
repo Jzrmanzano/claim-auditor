@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Build the evidence file for a claim audit: every cited sentence in a draft, the source file
+it points to, and the passages in that source that come closest to it.
+
+Usage: python3 claims.py <draft> --sources <folder> [-o .audit/evidence.md]
+       python3 claims.py .audit/draft --sources sources --part 03 -o .audit/evidence-ch2.md
+(Windows: py -3 claims.py ...)
+
+<draft> is a .md or .txt file, or the folder that `extract.py --split` wrote. Convert a .docx or
+.pdf draft with extract.py first. <folder> holds the cited sources as .pdf, .docx, .pptx, .md,
+.txt or .html files, named anything (a name with the author and year matches fastest).
+
+For each sentence with a citation it writes:
+  - the citation, the reference entry it resolves to, and the source file it matched
+  - direct quotes: found word for word in the source (with the page), or the closest match
+  - figures in the sentence: the pages of the source that contain them
+  - the top passages of the source by word overlap, with page locators
+It does not judge whether the source supports the sentence: the agent does that from the file.
+A sources map (--map) fixes a match the script gets wrong, one line per source:
+  Santos 2019 = santos-enrollment-thesis.pdf
+  [12] = ieee-paper.pdf
+Needs only the Python standard library (PDFs need pypdf, through extract.py).
+"""
+import argparse
+import difflib
+import html
+import math
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import refs  # noqa: E402  (same folder)
+
+SOURCE_TYPES = (".pdf", ".docx", ".pptx", ".md", ".txt", ".html", ".htm")
+MARKER = refs.MARKER
+HEADING = refs.HEADING
+ABBREV = re.compile(r"\b(?:et al|e\.g|i\.e|vs|pp|p|Dr|Mr|Ms|Mrs|No|Nos|Fig|Figs|cf|St|Sta|Vol|ed|eds|Jr|Sr|Inc|Co|Ltd)\.|\b[A-Z]\.")
+SENTENCE_END = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+(?=[\"“(\[]?[A-Z0-9])")
+QUOTE = re.compile(r"[\"“]([^\"“”]{12,600}?)[\"”]")
+NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s?%| percent)?(?![\w])")
+CITATION_TEXT = re.compile(r"\([^()]*\b(?:1[5-9]\d\d|20\d\d|n\.\s?d)[^()]*\)|\[\d[\d,\s–—-]*\]")
+SECONDARY = re.compile(r"\b(?:as cited in|cited in|as quoted in|in [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\))", re.I)
+NEEDS_CITATION = re.compile(
+    r"\b(?:studies (?:show|have shown|found|reveal)|research (?:shows|has shown|suggests|indicates)|according to|"
+    r"experts? (?:say|agree|believe)|it (?:has been|was) (?:found|reported|shown)|statistics show|data (?:from|show)|"
+    r"many (?:researchers|scholars|authors)|previous (?:studies|research)|recent (?:studies|research|reports?))\b", re.I)
+STOPWORDS = set("""a an and are as at be been being but by can could did do does for from had has have he her his how i if in
+into is it its may might more most must not of on or our over she should so such than that the their them then there these
+they this those through to under up upon was we were what when where which while who will with would also however thus
+therefore study studies research researcher researchers result results found finding findings show shows shown showed paper
+according use used using one two three among based between within without each other per""".split())
+
+
+# ---------------------------------------------------------------- text helpers
+
+def norm(text):
+    """Folded, lower case, one space, plain quotes and dashes: for quote and figure matching."""
+    text = refs.fold(text).lower()
+    text = re.sub(r"[‐-‒–—―]", "-", text)
+    text = re.sub(r"[‘’`´]", "'", text)
+    text = re.sub(r"[“”«»]", '"', text)
+    text = re.sub(r"(\w)-\s+(\w)", r"\1\2", text)  # words hyphenated across a line break
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def stem(word):
+    for suffix in ("ations", "ation", "ingly", "ings", "ing", "edly", "ies", "es", "ed", "ly", "s"):
+        if len(word) > len(suffix) + 3 and word.endswith(suffix):
+            return word[: -len(suffix)]
+    return word
+
+
+def terms(text):
+    return [stem(w) for w in re.findall(r"[a-z][a-z'-]{2,}", norm(text)) if w not in STOPWORDS]
+
+
+def numbers_in(text):
+    """Figures in a sentence, without its citations: "118", "45.3%", "1,200"."""
+    text = CITATION_TEXT.sub(" ", text)
+    out = []
+    for m in NUMBER.finditer(text):
+        whole = m.group(1).replace(",", "")
+        value = whole + ("." + m.group(2) if m.group(2) else "")
+        if len(whole) == 1 and not m.group(2) and not m.group(3):
+            continue  # "3 groups": single digits match almost any page
+        out.append(value + ("%" if m.group(3) else ""))
+    return list(dict.fromkeys(out))
+
+
+def number_pattern(value):
+    digits = value.rstrip("%")
+    whole, _, frac = digits.partition(".")
+    grouped = "{:,}".format(int(whole)) if whole.isdigit() else whole
+    alts = {re.escape(whole), re.escape(grouped)}
+    body = "(?:%s)" % "|".join(sorted(alts)) + (r"\.%s" % re.escape(frac) if frac else r"(?![.,]\d)")
+    return re.compile(r"(?<![\w.])%s(?!\d)" % body)
+
+
+def split_sentences(text):
+    protected = ABBREV.sub(lambda m: m.group(0).replace(".", "\x00"), text)
+    return [s.replace("\x00", ".").strip() for s in SENTENCE_END.split(protected) if s.strip()]
+
+
+def trim(text, limit):
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
+
+
+# ---------------------------------------------------------------- the draft
+
+def draft_chunks(lines):
+    """(locator, text) per paragraph, the locator naming the section and the page when known."""
+    out, buf, page, section = [], [], None, None
+
+    def flush():
+        if buf:
+            where = ", ".join(x for x in (section, page) if x) or "front matter"
+            out.append((where, " ".join(buf)))
+            buf.clear()
+
+    for line in lines:
+        s = line.strip()
+        m, h = MARKER.match(s), HEADING.match(s)
+        if m or h or not s or s.startswith("|"):
+            flush()
+            if m:
+                page = "p. %s" % m.group(1) if m.group(1) else "PDF p. %s" % m.group(2)
+            elif h:
+                section = trim(h.group(2).strip("* "), 40)
+            continue
+        buf.append(s.lstrip("\\"))
+    flush()
+    return out
+
+
+def read_draft(path, part=None):
+    """(body lines, reference lines). With --part, only the matching split files count as body."""
+    if os.path.isdir(path) and part:
+        names = sorted(n for n in os.listdir(path) if n.endswith(".md") and n != "index.md")
+        body = []
+        for name in names:
+            if part in name:
+                with open(os.path.join(path, name), encoding="utf-8-sig") as f:
+                    body += f.read().replace("\r\n", "\n").split("\n")
+        if not body:
+            sys.exit("No part of %s has %r in its name. See index.md for the part names." % (path, part))
+        _, ref_lines = refs.split_document(refs.read_text(path).replace("\r\n", "\n").split("\n"))
+        return refs.split_document(body)[0], ref_lines
+    return refs.split_document(refs.read_text(path).replace("\r\n", "\n").split("\n"))
+
+
+def abbreviates(abbr, name):
+    """True if abbr is built from the starts of the name's words, in order: DepEd, CHED, DOH, PSA."""
+    if not re.fullmatch(r"[A-Z][A-Za-z]{1,9}", abbr) or sum(ch.isupper() for ch in abbr) < 2:
+        return False
+    a, words = abbr.lower(), [w.lower() for w in re.findall(r"[^\W\d_]+", refs.fold(name))]
+    if len(words) < 2:
+        return False
+
+    def fits(i, j):  # a[i:] from words[j:]
+        if i == len(a):
+            return True
+        if j == len(words):
+            return False
+        w = words[j]
+        for k in range(min(len(w), len(a) - i), 0, -1):
+            if w[:k] == a[i:i + k] and fits(i + k, j + 1):
+                return True
+        return w in ("of", "and", "the", "for", "on", "in") and fits(i, j + 1)
+
+    return words[0][0] == a[0] and fits(0, 0)
+
+
+class Claim:
+    def __init__(self, cid, loc, sentence):
+        self.id, self.loc, self.sentence = cid, loc, sentence
+        self.cites = []  # (label, entry or None)
+        self.secondary = bool(SECONDARY.search(sentence))
+        self.quotes = [q.strip() for q in QUOTE.findall(sentence) if len(q.split()) >= 4]
+        self.numbers = numbers_in(sentence)
+
+
+def find_claims(body_lines, entries, numbered):
+    chunks = draft_chunks(body_lines)
+    _, aliases = refs.author_date_citations(chunks)
+    by_number = {e.number: e for e in entries if e.number is not None}
+    claims, uncited = [], []
+    for loc, text in chunks:
+        for sentence in split_sentences(text):
+            labels = []
+            if numbered:
+                for n in sorted(refs.numbered_citations([(loc, sentence)])):
+                    labels.append(("[%d]" % n, by_number.get(n)))
+            else:
+                found, local = refs.author_date_citations([(loc, sentence)])
+                aliases.update(local)
+                seen = set()
+                for display, key, year, _, _ in found:
+                    if (key, year) in seen:
+                        continue
+                    seen.add((key, year))
+                    keys = [key] + [aliases[a] for a in aliases if refs.name_key(a) == key]
+                    same = [e for e in entries if any(k in e.keys for k in keys) and e.year and refs.base_year(e.year) == year]
+                    if not same:  # "DepEd", "CHED", "DOH": an abbreviation of an organization in the list
+                        abbr = display.split(" (")[0].split()[-1]
+                        same = [e for e in entries if e.year and refs.base_year(e.year) == year and abbreviates(abbr, e.authors)]
+                    labels.append((display, same[0] if len(same) == 1 else (same or [None])[0]))
+            if labels:
+                claim = Claim("A%d" % (len(claims) + 1), loc, sentence)
+                claim.cites = labels
+                claims.append(claim)
+            elif NEEDS_CITATION.search(sentence):
+                uncited.append((loc, sentence))
+    return claims, uncited
+
+
+# ---------------------------------------------------------------- the sources
+
+class Source:
+    def __init__(self, path, text):
+        self.path, self.name = path, os.path.basename(path)
+        self.pages = []  # (locator, normalized text)
+        self.passages = []  # (locator, original text)
+        page, buf = None, []
+
+        def flush():
+            if buf:
+                para = " ".join(buf)
+                for piece in windows(para):
+                    self.passages.append((page or "no page numbers", piece))
+                buf.clear()
+
+        page_text = {}
+        for line in text.replace("\r\n", "\n").split("\n"):
+            s = line.strip()
+            m = MARKER.match(s)
+            if m:
+                flush()
+                page = "p. %s" % m.group(1) if m.group(1) else "PDF p. %s" % m.group(2)
+                continue
+            if not s or HEADING.match(s):
+                flush()
+                if HEADING.match(s):
+                    page_text.setdefault(page, []).append(s)
+                continue
+            buf.append(s.lstrip("#\\"))
+            page_text.setdefault(page, []).append(s)
+        flush()
+        self.pages = [(p or "no page numbers", norm(" ".join(t))) for p, t in page_text.items()]
+        self.head = norm(text[:4000])
+        self.df = {}
+        self.passage_terms = []
+        for _, p in self.passages:
+            t = set(terms(p))
+            self.passage_terms.append(t)
+            for w in t:
+                self.df[w] = self.df.get(w, 0) + 1
+
+
+def windows(para, size=700):
+    """A long paragraph in overlapping pieces of whole sentences, so a passage stays readable."""
+    if len(para) <= size:
+        return [para]
+    sentences, out, cur = split_sentences(para), [], []
+    for s in sentences:
+        if cur and len(" ".join(cur + [s])) > size:
+            out.append(" ".join(cur))
+            cur = cur[-1:]  # one sentence of overlap
+        cur.append(s)
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
+def load_source(path, cache_dir=None):
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".pdf", ".docx", ".pptx"):
+        import extract  # noqa: E402  (same folder)
+        try:
+            text = extract.convert(path)
+        except SystemExit as e:  # extract.py exits with a message on a locked or scanned file
+            return None, str(e)
+        except Exception as e:  # a damaged file should not stop the whole audit
+            return None, "could not read: %s" % e
+    else:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            text = f.read()
+        if ext in (".html", ".htm"):
+            text = re.sub(r"(?is)<(script|style|nav|footer|header)\b.*?</\1>", " ", text)
+            text = re.sub(r"(?i)<(?:p|div|br|li|h\d|tr)\b[^>]*>", "\n\n", text)
+            text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    if not norm(text):
+        return None, "no text layer (a scanned PDF?)"
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+        with open(os.path.join(cache_dir, os.path.splitext(os.path.basename(path))[0] + ".md"), "w", encoding="utf-8") as f:
+            f.write(text)
+    return Source(path, text), None
+
+
+def load_sources(folder, cache_dir=None):
+    sources, problems = [], []
+    for root, _, files in os.walk(folder):
+        for name in sorted(files):
+            if name.lower().endswith(SOURCE_TYPES) and not name.startswith((".", "~$")):
+                src, problem = load_source(os.path.join(root, name), cache_dir)
+                if src:
+                    sources.append(src)
+                else:
+                    problems.append((name, problem))
+    return sources, problems
+
+
+def entry_title(entry):
+    """The title words of a reference entry: the text after the year, up to the next full stop."""
+    m = refs.YEAR_PAREN.search(entry.text)
+    rest = entry.text[m.end():] if m else entry.text
+    title = re.split(r"(?<=[a-z0-9?])\.\s", rest.strip(" ."), maxsplit=1)[0]
+    return [w for w in terms(title) if len(w) > 3][:12]
+
+
+def match_score(entry, src):
+    fname = norm(os.path.splitext(src.name)[0]).replace("_", " ").replace("-", " ")
+    score = 0
+    if any(k and k in refs.name_key(fname) for k in entry.keys):
+        score += 3
+    year = refs.base_year(entry.year) if entry.year else None
+    if year and year in fname:
+        score += 2
+    head_key = refs.name_key(src.head)
+    if any(k and len(k) > 2 and k in head_key for k in entry.keys):
+        score += 2
+    if year and year in src.head:
+        score += 1
+    title = entry_title(entry)
+    if title:
+        head_terms = set(terms(src.head))
+        overlap = sum(1 for w in title if w in head_terms) / len(title)
+        score += 5 if overlap >= 0.7 else 3 if overlap >= 0.5 else 0
+    return score
+
+
+def read_map(path, sources):
+    """{label: Source} from lines like "Santos 2019 = santos.pdf" or "[12] = paper.pdf"."""
+    out, by_name = {}, {s.name.lower(): s for s in sources}
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            if "=" not in line or line.lstrip().startswith("#"):
+                continue
+            label, name = (x.strip() for x in line.split("=", 1))
+            src = by_name.get(name.lower())
+            if src is None:
+                sys.exit("%s names %s, which is not in the sources folder." % (path, name))
+            out[label] = src
+    return out
+
+
+def map_key(label):
+    m = re.match(r"\[(\d+)\]", label)
+    if m:
+        return "[%s]" % m.group(1)
+    m = re.match(r"(.+?)\s*\(?((?:1[5-9]|20)\d\d)", label)
+    return "%s %s" % (refs.name_key(m.group(1)), m.group(2)) if m else label
+
+
+def resolve(entry, label, sources, manual, cache):
+    """The source file for a reference entry, or None."""
+    for k, src in manual.items():
+        if map_key(k) == map_key(label):
+            return src, "sources map"
+    if entry is None:
+        return None, None
+    if id(entry) in cache:
+        return cache[id(entry)]
+    scored = sorted(((match_score(entry, s), s) for s in sources), key=lambda x: -x[0])
+    result = (None, None)
+    if scored and scored[0][0] >= 4 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+        result = (scored[0][1], "matched (score %d)" % scored[0][0])
+    elif scored and scored[0][0] >= 4:
+        tied = [s.name for sc, s in scored if sc == scored[0][0]]
+        result = (None, "ambiguous: " + ", ".join(tied[:3]))
+    cache[id(entry)] = result
+    return result
+
+
+# ---------------------------------------------------------------- evidence
+
+def top_passages(claim, src, k):
+    want = set(terms(CITATION_TEXT.sub(" ", claim.sentence)))
+    if not want or not src.passages:
+        return []
+    n = len(src.passages)
+    scored = []
+    for i, have in enumerate(src.passage_terms):
+        score = sum(math.log(1 + n / src.df[w]) for w in want & have)
+        scored.append((score, i))
+    for value in claim.numbers:
+        pat = number_pattern(value)
+        for j, (_, text) in enumerate(src.passages):
+            if pat.search(text):
+                scored[j] = (scored[j][0] + 4, j)
+    scored.sort(key=lambda x: -x[0])
+    return [(src.passages[i][0], src.passages[i][1], s) for s, i in scored[:k] if s > 0]
+
+
+def quote_check(quote, src):
+    q = norm(quote).strip(" .,;:")
+    for loc, text in src.pages:
+        if q in text:
+            return "found word for word, %s" % loc
+    best = (0, None, "")
+    for loc, text in src.pages:
+        sm = difflib.SequenceMatcher(None, q, text, autojunk=False)
+        m = sm.find_longest_match(0, len(q), 0, len(text))
+        if m.size > best[0]:
+            best = (m.size, loc, text[max(0, m.b - 20): m.b + len(q) + 20])
+    if best[1] is None:
+        return "NOT FOUND in the source"
+    share = round(100 * best[0] / max(1, len(q)))
+    return "NOT word for word: the longest matching run is %d%% of the quote, %s: \"%s\"" % (share, best[1], trim(best[2], 160))
+
+
+def copied_check(claim, src, min_words=10):
+    """A long run of the source's words in the sentence outside quotation marks: patchwriting."""
+    text = norm(CITATION_TEXT.sub(" ", QUOTE.sub(" ", claim.sentence)))
+    words = text.split()
+    if len(words) < min_words:
+        return None
+    best = (0, None)
+    for loc, page in src.pages:
+        sm = difflib.SequenceMatcher(None, text, page, autojunk=False)
+        m = sm.find_longest_match(0, len(text), 0, len(page))
+        run = text[m.a:m.a + m.size].split()
+        if len(run) > best[0]:
+            best = (len(run), loc, " ".join(run))
+    if best[0] - 1 >= min_words:  # the run's edge words may be cut
+        return "%d words match the source word for word without quotation marks, %s: \"%s\"" % (best[0], best[1], trim(best[2], 160))
+    return None
+
+
+def number_check(value, src):
+    pat = number_pattern(value)
+    pages = [loc for loc, text in src.pages if pat.search(text)]
+    if not pages:
+        return "%s: not in the source" % value
+    return "%s: %s" % (value, ", ".join(pages[:4]) + (" and %d more" % (len(pages) - 4) if len(pages) > 4 else ""))
+
+
+def write_evidence(claims, uncited, sources, problems, manual, top, numbered):
+    cache, missing_files, no_entry = {}, {}, {}
+    out = []
+    for c in claims:
+        out.append("## %s · %s" % (c.id, c.loc))
+        out.append("")
+        out.append("> %s" % c.sentence)
+        out.append("")
+        if c.secondary:
+            out.append("- **Secondary citation** (\"as cited in\"): the file can show only what the citing source says.")
+        for label, entry in c.cites:
+            src, how = resolve(entry, label, sources, manual, cache)
+            ref = trim(entry.text, 160) if entry else "NOT IN THE REFERENCE LIST"
+            out.append("- **%s** → %s" % (label, ref))
+            if entry is None and not src:
+                no_entry[label] = c.id
+                continue
+            if not src:
+                why = " (%s)" % how if how else ""
+                out.append("  - Source file: **none found**%s" % why)
+                missing_files.setdefault(entry.text if entry else label, []).append(c.id)
+                continue
+            out.append("  - Source file: `%s` (%s)" % (src.name, how))
+            for q in c.quotes:
+                out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
+            copied = copied_check(c, src)
+            if copied:
+                out.append("  - **Copied wording**: " + copied)
+            if c.numbers:
+                out.append("  - Figures: " + "; ".join(number_check(v, src) for v in c.numbers))
+            passages = top_passages(c, src, top)
+            if not passages:
+                out.append("  - Closest passages: none share key words with the sentence")
+            for loc, text, score in passages:
+                out.append("  - %s (match %.1f): %s" % (loc, score, trim(text, 600)))
+        out.append("")
+
+    head = ["# Claim audit evidence", "",
+            "Citations: %s. %d cited sentences, %d source files read." % ("numbered" if numbered else "author-date", len(claims), len(sources)),
+            ""]
+    if problems:
+        head += ["## Source files that could not be read", ""] + ["- `%s`: %s" % p for p in problems] + [""]
+    if missing_files:
+        head += ["## Cited sources with no file (their claims cannot be checked yet)", ""]
+        head += ["- %s (claims %s)" % (trim(ref, 140), ", ".join(ids[:8]) + (" ..." if len(ids) > 8 else ""))
+                 for ref, ids in missing_files.items()] + [""]
+    if no_entry:
+        head += ["## Cited in the text but not in the reference list", ""]
+        head += ["- %s (first in %s)" % (label, cid) for label, cid in no_entry.items()] + [""]
+    if uncited:
+        head += ["## Sentences that may need a citation (no citation, but they report what research or data says)", ""]
+        head += ["- %s: %s" % (loc, trim(s, 200)) for loc, s in uncited[:40]] + [""]
+    head += ["## Claims", ""]
+    return head + out, len(missing_files), len(no_entry)
+
+
+def check_sentence(args):
+    """One sentence against one source file, or every file in a folder: no citation lookup."""
+    if os.path.isdir(args.sources):
+        sources, problems = load_sources(args.sources, args.cache)
+    else:
+        src, problem = load_source(args.sources, args.cache)
+        sources, problems = ([src], []) if src else ([], [(os.path.basename(args.sources), problem)])
+    claim = Claim("A1", "given sentence", args.sentence)
+    out = ["# Claim check evidence", "", "> %s" % args.sentence, ""]
+    out += ["- `%s`: %s" % p for p in problems]
+    if claim.secondary:
+        out.append("- **Secondary citation** (\"as cited in\"): the file can show only what the citing source says.")
+    for src in sources:
+        out.append("- Source file: `%s`" % src.name)
+        for q in claim.quotes:
+            out.append("  - Quote \"%s\": %s" % (trim(q, 120), quote_check(q, src)))
+        copied = copied_check(claim, src)
+        if copied:
+            out.append("  - **Copied wording**: " + copied)
+        if claim.numbers:
+            out.append("  - Figures: " + "; ".join(number_check(v, src) for v in claim.numbers))
+        passages = top_passages(claim, src, max(args.top, 3))
+        if not passages:
+            out.append("  - Closest passages: none share key words with the sentence")
+        for loc, text, score in passages:
+            out.append("  - %s (match %.1f): %s" % (loc, score, trim(text, 600)))
+    if not sources:
+        out.append("No readable source. Check the path, or that the PDF has a text layer.")
+    text = "\n".join(out) + "\n"
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print("wrote %s" % args.out)
+    else:
+        sys.stdout.write(text)
+    return 0 if sources else 1
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="claims.py", description="Gather evidence for every cited sentence in a draft.")
+    ap.add_argument("draft", nargs="?", help="the draft as .md or .txt, or the folder extract.py --split wrote")
+    ap.add_argument("--sources", required=True, help="folder of the cited sources (.pdf, .docx, .md, .txt, .html), "
+                    "or one source file with --sentence")
+    ap.add_argument("--sentence", help="check this one sentence against the source(s) instead of a whole draft")
+    ap.add_argument("-o", "--out", help="write the evidence here instead of the screen")
+    ap.add_argument("--refs", help="a file holding only the reference list, if the script cannot find it")
+    ap.add_argument("--map", help="a sources map: lines like 'Santos 2019 = santos.pdf'")
+    ap.add_argument("--part", help="with a split folder: audit only the parts whose file name contains this")
+    ap.add_argument("--top", type=int, default=2, help="passages to show per citation (default 2)")
+    ap.add_argument("--cache", help="also save each converted source as Markdown in this folder")
+    args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if args.sentence:
+        return check_sentence(args)
+    if not args.draft:
+        sys.exit("Give the draft, or one sentence with --sentence.")
+    if not os.path.isdir(args.sources):
+        sys.exit("%s is not a folder. Put the cited sources (PDF, Word, web pages saved as .html) in one folder." % args.sources)
+    body, ref_lines = read_draft(args.draft, args.part)
+    if args.refs:
+        with open(args.refs, encoding="utf-8-sig") as f:
+            ref_lines = f.read().replace("\r\n", "\n").split("\n")
+    entries, numbered = refs.entries(ref_lines)
+    if not entries:
+        sys.exit("No reference list found: no References or Bibliography heading, or nothing under it. Give it with --refs <file>.")
+    sources, problems = load_sources(args.sources, args.cache)
+    manual = read_map(args.map, sources) if args.map else {}
+    claims, uncited = find_claims(body, entries, numbered)
+    lines, n_missing, n_unlisted = write_evidence(claims, uncited, sources, problems, manual, args.top, numbered)
+    text = "\n".join(lines).rstrip() + "\n"
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print("wrote %s: %d cited sentences, %d source files read, %d cited sources with no file, "
+              "%d citations not in the references, %d sentences that may need a citation."
+              % (args.out, len(claims), len(sources), n_missing, n_unlisted, len(uncited)))
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

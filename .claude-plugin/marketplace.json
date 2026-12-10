@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "claim-auditor",
+  "description": "Claim Auditor: check cited claims against your own source files.",
+  "owner": {
+    "name": "Jed Mizar Manzano"
+  },
+  "plugins": [
+    {
+      "name": "claim-auditor",
+      "description": "Checks every cited sentence in a thesis or paper against the source it cites, with page-level evidence.",
+      "version": "0.1.0",
+      "category": "learning",
+      "source": "./"
+    }
+  ]
+}

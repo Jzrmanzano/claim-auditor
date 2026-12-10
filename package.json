@@ -1,0 +1,42 @@
+{
+  "name": "claim-auditor",
+  "version": "0.1.0",
+  "description": "Check that your cited sources actually say what your thesis or paper says they say. Skills for Claude Code, Codex, Cursor, Gemini CLI, Copilot and ChatGPT.",
+  "license": "MIT",
+  "author": "Jed Mizar Manzano",
+  "homepage": "https://github.com/Jzrmanzano/claim-auditor#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jzrmanzano/claim-auditor.git"
+  },
+  "bin": {
+    "claim-auditor": "cli/claim-auditor.js"
+  },
+  "files": [
+    "cli/",
+    "skills/",
+    "commands/",
+    "chat/",
+    "examples/",
+    ".claude-plugin/"
+  ],
+  "scripts": {
+    "build": "node tools/build.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "chatgpt",
+    "citations",
+    "thesis",
+    "literature-review",
+    "education"
+  ]
+}
