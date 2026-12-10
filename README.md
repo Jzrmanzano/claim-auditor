@@ -124,7 +124,7 @@ Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `COPIED` for
 
 **Does it look up papers online?** No. It checks only the files you give it, so nothing is judged from an AI's memory of a paper. If your agent can fetch web pages, it can save a cited web page into your sources folder first.
 
-**My file names are messy. Will it still match?** Usually: it matches by author, year and title from the first page. If it picks the wrong file, add a line like `Santos 2019 = scan-003.pdf` to a sources map and run it again.
+**My file names are messy. Will it still match?** Usually: it matches by author, year and title from the first page. A file that never names the author is not used, even with a similar title: the evidence points to it, and you confirm it. If it picks the wrong file, add a line like `Santos 2019 = scan-003.pdf` to a sources map and run it again.
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
 
