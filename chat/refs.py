@@ -7,7 +7,7 @@ Usage: python3 refs.py .defense/thesis --year 2026        (the folder extract.py
 (Windows: py -3 refs.py ...)
 
 Reads author-date citations ("(Santos, 2019)", "Santos and Cruz (2020)", "(DOH, 2021)") and
-numbered ones ("[12]", "[3]-[5]"). The body is the text before the References or Bibliography
+numbered ones ("[12]", "[3]-[5]"). The body is the text before the References, Bibliography or Sanggunian
 heading, so appendices after it (code, transcripts) are left out. It lists:
   - sources cited in the text but missing from the references, with the page and a snippet.
     Check each snippet: a place or a law followed by a year can read like a citation.
@@ -25,8 +25,12 @@ import unicodedata
 
 MARKER = re.compile(r"^\[(?:p\. (\S+) · )?PDF page (\d+)\]$")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-REF_TITLE = re.compile(r"^(?:[\dIVXivx]+[.)]?\s+)?(?:references?(?:\s+cited|\s+list)?|bibliography|literature\s+cited|works\s+cited)$", re.I)
-AFTER_REFS = re.compile(r"^(?:append|curriculum vitae|about the (?:author|researcher)|biographical)", re.I)
+# The reference list's heading, in English or Filipino ("Talasanggunian", "Mga Sanggunian", "Bibliograpiya").
+REF_TITLE = re.compile(r"^(?:[\dIVXivx]+[.)]?\s+)?(?:references?(?:\s+cited|\s+list)?|bibliography|literature\s+cited|works\s+cited|"
+                       r"(?:(?:talaan|listahan)\s+ng\s+)?(?:mga\s+)?(?:sanggunian|talasanggunian)|bibli[y]?ograpiya)$", re.I)
+# Headings after the list: appendices ("Apendiks", "Dahong-dagdag") and the researcher's biography ("Talambuhay").
+AFTER_REFS = re.compile(r"^(?:mga\s+)?(?:append|apendi|dahong[\s-]dagdag|curriculum vitae|kurikulum vitae|"
+                        r"about the (?:author|researcher)|biographical|talambuhay)", re.I)
 
 
 def capitals():
@@ -442,7 +446,7 @@ def main(argv):
             refs_text = f.read()
     out = report(read_text(args.thesis), args.year, refs_text)
     if out is None:
-        sys.exit("No reference list found: no References or Bibliography heading, or nothing under it. "
+        sys.exit("No reference list found: no References, Bibliography or Sanggunian heading, or nothing under it. "
                  "Give the list with --refs <file>, or skip this check.")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")

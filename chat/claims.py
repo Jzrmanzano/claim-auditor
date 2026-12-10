@@ -651,7 +651,7 @@ def main(argv):
             ref_lines = f.read().replace("\r\n", "\n").split("\n")
     entries, numbered = refs.entries(ref_lines)
     if not entries:
-        sys.exit("No reference list found: no References or Bibliography heading, or nothing under it. Give it with --refs <file>.")
+        sys.exit("No reference list found: no References, Bibliography or Sanggunian heading, or nothing under it. Give it with --refs <file>.")
     sources, problems = load_sources(args.sources, args.cache)
     manual = read_map(args.map, sources) if args.map else {}
     claims, uncited = find_claims(body, entries, numbered)

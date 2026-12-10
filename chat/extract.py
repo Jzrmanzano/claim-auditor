@@ -424,11 +424,12 @@ def convert_pptx(z):
 
 ROMAN = re.compile(r"m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})", re.I)
 NUMBER_WORDS = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
-# "CHAPTER III" or "APPENDIX B" alone on its line, with the title on the next line.
-LABEL = re.compile(r"^(chapter|appendix)\s+(\w{1,8})[.:]?$", re.I)
+# "CHAPTER III" or "APPENDIX B" ("APENDIKS B", "DAHONG-DAGDAG B") alone on its line, with the title on the next line.
+LABEL = re.compile(r"^(chapter|appendix|apendiks|apendise|dahong-dagdag)\s+(\w{1,8})[.:]?$", re.I)
 # "CHAPTER 3: METHODOLOGY" or "Chapter 3 Research Methodology" on one line.
 CHAPTER_TITLE = re.compile(r"^chapter\s+(\w{1,8})\s*[.:–—-]?\s+(\S.*)$", re.I)
-APPENDIX = re.compile(r"^appendix\s+[A-Z0-9]{1,3}\b[.:]?\s*\S.*$", re.I)
+# In Filipino the letter must be a capital, so a line starting "Apendiks ang..." is not taken for "Apendiks A".
+APPENDIX = re.compile(r"^(?:appendix\s+[A-Z0-9]{1,3}|(?:apendiks|apendise|dahong-dagdag)\s+(?-i:[A-Z0-9]{1,3}))\b[.:]?\s*\S.*$", re.I)
 # A title that runs on to the next line ends in a comma or a word like "and".
 CONTINUES = re.compile(r"(,|\b(and|of|the|in|for|on|to|a|an|with|from|by|at|or)|&)$", re.I)
 SECTION_WORDS = (
@@ -438,12 +439,16 @@ SECTION_WORDS = (
     "discussion", "summary", "conclusion", "recommendation", "references", "bibliography",
     "literature cited", "appendices", "contents", "table of contents", "list of tables",
     "list of figures", "list of appendices", "definition of terms", "notations", "general notations",
+    # the same, in Filipino
+    "talasanggunian", "mga sanggunian", "sanggunian", "bibliograpiya", "bibliyograpiya", "mga apendiks",
 )
 # Sections that stand outside the chapters, so they stay top-level even when chapters are labelled.
 FRONT_BACK = (
     "abstract", "acknowledg", "references", "bibliography", "literature cited", "appendices",
     "contents", "table of contents", "list of tables", "list of figures", "list of appendices",
     "notations", "general notations",
+    # the same, in Filipino
+    "talasanggunian", "mga sanggunian", "sanggunian", "bibliograpiya", "bibliyograpiya", "mga apendiks",
 )
 
 
@@ -480,7 +485,8 @@ def bare_label(line):
         return 0
     if m.group(1).lower() == "chapter":
         return 1 if is_numeral(m.group(2)) or m.group(2).lower() in NUMBER_WORDS else 0
-    return 2 if len(m.group(2)) <= 3 else 0
+    filipino_ok = m.group(1).lower() == "appendix" or m.group(2).isupper() or m.group(2).isdigit()  # not "Apendiks ang"
+    return 2 if len(m.group(2)) <= 3 and filipino_ok else 0
 
 
 def chapter_heading(line):
