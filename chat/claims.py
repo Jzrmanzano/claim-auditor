@@ -10,9 +10,10 @@ Usage: python3 claims.py <draft> --sources <folder> [-o .audit/evidence.md]
 .pdf draft with extract.py first. <folder> holds the cited sources as .pdf, .docx, .pptx, .md,
 .txt or .html files, named anything (a name with the author and year matches fastest).
 
-For each sentence with a citation it writes:
+For each sentence with a citation, and each table row with one (a synthesis matrix), it writes:
   - the citation, the reference entry it resolves to, and the source file it matched
-  - direct quotes: found word for word in the source (with the page), or the closest match
+  - direct quotes: found word for word in the source (with the page, across page breaks and around
+    an ellipsis or [brackets]), or the closest match
   - figures in the sentence: the pages of the source that contain them
   - the top passages of the source by word overlap, with page locators
 It does not judge whether the source supports the sentence: the agent does that from the file.
@@ -22,6 +23,7 @@ A sources map (--map) fixes a match the script gets wrong, one line per source:
 Needs only the Python standard library (PDFs need pypdf, through extract.py).
 """
 import argparse
+import bisect
 import difflib
 import html
 import math
@@ -38,7 +40,17 @@ HEADING = refs.HEADING
 ABBREV = re.compile(r"\b(?:et al|e\.g|i\.e|vs|pp|p|Dr|Mr|Ms|Mrs|No|Nos|Fig|Figs|cf|St|Sta|Vol|ed|eds|Jr|Sr|Inc|Co|Ltd)\.|\b[A-Z]\.")
 SENTENCE_GAP = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”’)]))\s+")
 PARTICLE = re.compile(refs.PARTICLE)
-QUOTE = re.compile(r"[\"“]([^\"“”]{12,600}?)[\"”]")
+# A quotation in double or single quotation marks. A single mark inside a word ("school's",
+# "animnapu't") is an apostrophe, and a quotation cannot open right after a word ("students' views").
+QUOTE = re.compile(r"[\"“]([^\"“”]{12,600}?)[\"”]"
+                   r"|(?<![\w'’])['‘]((?:[^'‘’\"“”\n]|(?<=\w)['’](?=\w)){12,600}?)['’](?!\w)")
+# What a writer may leave out of a quotation: an ellipsis, or words in square brackets ("[sic]", "[T]he").
+OMISSION = re.compile(r"\s*(?:\.\s?\.\s?\.|…|\[[^\]]{0,60}\])\s*")
+OMISSION_GAP = 2000  # most characters an ellipsis can stand for: a few paragraphs
+TABLE_CAPTION = re.compile(r"^(?:Table|Talahanayan)\s+[\dA-Z]+(?:[.\-–]\d+)*", re.I)
+AUTHOR_COLUMN = re.compile(r"author|may-?akda|researcher|mananaliksik|proponent|citation|sanggunian", re.I)
+YEAR_COLUMN = re.compile(r"\b(?:year|taon)\b", re.I)
+NAME_YEAR = re.compile(r"^([%s][^()]{0,80}?),?\s+\(?((?:1[5-9]|20)\d\d[a-z]?|n\.\s?d\.?)\)?$" % refs.CAP)
 NUMBER = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s?%| percent)?(?![\w])")
 CITATION_TEXT = re.compile(r"\([^()]*\b(?:1[5-9]\d\d|20\d\d|n\.\s?d)[^()]*\)|\[\d[\d,\s–—-]*\]")
 SECONDARY = re.compile(r"%s|\bin [A-Z][\w-]+ \((?:1[5-9]|20)\d\d\)" % refs.CITED_IN.pattern, re.I)
@@ -132,27 +144,92 @@ def trim(text, limit):
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
+def quotations(text):
+    """The quoted passages in a sentence, in double or single quotation marks."""
+    return [(m.group(1) or m.group(2)).strip() for m in QUOTE.finditer(text)]
+
+
 # ---------------------------------------------------------------- the draft
 
+def table_cells(line):
+    s = line.strip()[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
+
+
+def is_separator(line):
+    return "-" in line and set(line.strip()) <= set("|-: ")
+
+
+def table_rows(lines):
+    """[(row number, text)] for the data rows of a Markdown table. An author cell and a year cell
+    ("Santos" | "2019") are joined into a citation, "Santos (2019)", and so is an author cell like
+    "Santos, 2019" (the Author column, or the first column when no header names one)."""
+    header = None
+    if len(lines) >= 2 and is_separator(lines[1]):
+        header, lines = table_cells(lines[0]), lines[2:]
+    a = next((i for i, h in enumerate(header or []) if AUTHOR_COLUMN.search(h)), None)
+    y = next((i for i, h in enumerate(header or []) if YEAR_COLUMN.search(h)), None)
+    out = []
+    for n, line in enumerate((l for l in lines if not is_separator(l)), 1):
+        cells = table_cells(line)
+        if a is not None and y is not None and a != y and max(a, y) < len(cells):
+            year = cells[y].strip("() ")
+            if re.fullmatch(refs.YEAR + "|" + refs.ND, year):
+                if cells[a] and not re.search(refs.YEAR, cells[a]):
+                    cells[a] = "%s (%s)" % (cells[a], year)
+                cells[y] = ""  # a year, not a figure to check
+        k = a if a is not None else 0  # only there: "Census, 2020" in a results table is not a citation
+        if k < len(cells):
+            cells[k] = NAME_YEAR.sub(r"\1 (\2)", cells[k])
+        text = " | ".join(c for c in cells if c)
+        if text:
+            out.append((n, text))
+    return out
+
+
 def draft_chunks(lines):
-    """(locator, text) per paragraph, the locator naming the section and the page when known."""
-    out, buf, page, section = [], [], None, None
+    """(locator, text, is a table row) per paragraph and per table row, the locator naming the
+    section and the page when known. A row of a table (a synthesis matrix) is one claim."""
+    out, buf, table, page, section = [], [], [], None, None
+    caption = None  # "Table 2.1", from the paragraph just before a table
+
+    def where():
+        return ", ".join(x for x in (section, page) if x) or "front matter"
 
     def flush():
+        nonlocal caption
         if buf:
-            where = ", ".join(x for x in (section, page) if x) or "front matter"
-            out.append((where, " ".join(buf)))
+            text = " ".join(buf)
+            out.append((where(), text, False))
+            m = TABLE_CAPTION.match(text)
+            caption = m.group(0) if m else None
             buf.clear()
+        if table:
+            for n, text in table_rows(table):
+                out.append(("%s, %s row %d" % (where(), caption or "table", n), text, True))
+            table.clear()
+            caption = None
 
     for line in lines:
         s = line.strip()
+        if s.startswith("|"):
+            if buf:
+                flush()
+            table.append(s)
+            continue
+        if table:
+            flush()
         m, h = MARKER.match(s), HEADING.match(s)
-        if m or h or not s or s.startswith("|"):
+        if m or h or not s:
             flush()
             if m:
                 page = "p. %s" % m.group(1) if m.group(1) else "PDF p. %s" % m.group(2)
             elif h:
                 section = trim(h.group(2).strip("* "), 40)
+                cm = TABLE_CAPTION.match(section)  # a caption written as a heading
+                caption = cm.group(0) if cm else None
             continue
         buf.append(s.lstrip("\\"))
     flush()
@@ -202,18 +279,18 @@ class Claim:
         self.id, self.loc, self.sentence = cid, loc, sentence
         self.cites = []  # (label, entry or None, the listed years when the year differs, or None)
         self.secondary = bool(SECONDARY.search(sentence))
-        self.quotes = [q.strip() for q in QUOTE.findall(sentence) if len(q.split()) >= 4]
+        self.quotes = [q for q in quotations(sentence) if len(q.split()) >= 4]
         self.numbers = numbers_in(sentence)
 
 
 def find_claims(body_lines, entries, numbered):
     chunks = draft_chunks(body_lines)
-    _, aliases = refs.author_date_citations(chunks)
+    _, aliases = refs.author_date_citations([(loc, text) for loc, text, _ in chunks])
     by_number = {e.number: e for e in entries if e.number is not None}
     first_authors = [(refs.name_key(refs.clean_author(e.authors)), e) for e in entries]
     claims, uncited = [], []
-    for loc, text in chunks:
-        for sentence in split_sentences(text):
+    for loc, text, row in chunks:
+        for sentence in [text] if row else split_sentences(text):
             labels = []
             if numbered:
                 for n in sorted(refs.numbered_citations([(loc, sentence)])):
@@ -265,23 +342,33 @@ class Source:
                     self.passages.append((page or "no page numbers", piece))
                 buf.clear()
 
-        page_text = {}
+        page_text = [[None, []]]  # [locator, lines] per page, in order
         for line in text.replace("\r\n", "\n").split("\n"):
             s = line.strip()
             m = MARKER.match(s)
             if m:
                 flush()
                 page = "p. %s" % m.group(1) if m.group(1) else "PDF p. %s" % m.group(2)
+                page_text.append([page, []])
                 continue
             if not s or HEADING.match(s):
                 flush()
                 if HEADING.match(s):
-                    page_text.setdefault(page, []).append(s)
+                    page_text[-1][1].append(s)
                 continue
             buf.append(s.lstrip("#\\"))
-            page_text.setdefault(page, []).append(s)
+            page_text[-1][1].append(s)
         flush()
-        self.pages = [(p or "no page numbers", norm(" ".join(t))) for p, t in page_text.items()]
+        self.pages = [(p or "no page numbers", norm(" ".join(t))) for p, t in page_text if t]
+        # The whole text in one piece, so a quotation that runs across a page break is found.
+        self.full, self.starts = "", []
+        for _, t in self.pages:
+            if re.search(r"\w-$", self.full) and t[:1].isalnum():
+                self.full = self.full[:-1]  # a word hyphenated across the page break
+            elif self.full:
+                self.full += " "
+            self.starts.append(len(self.full))
+            self.full += t
         self.head = norm(text[:4000])
         self.head_names = refs.author_keys(text[:4000])  # runs of whole words, to find an author's name
         self.head_abbrs = {w for w in re.findall(r"[^\W\d_]+", text[:4000])  # "DepEd", "DOH", as written
@@ -293,6 +380,17 @@ class Source:
             self.passage_terms.append(t)
             for w in t:
                 self.df[w] = self.df.get(w, 0) + 1
+
+    def locate(self, start, end):
+        """The page, or pages, of self.full[start:end]: "p. 4", "pp. 4–5"."""
+        first = self.pages[bisect.bisect_right(self.starts, start) - 1][0]
+        last = self.pages[bisect.bisect_right(self.starts, max(start, end - 1)) - 1][0]
+        if first == last:
+            return first
+        a, b = first.rpartition("p. "), last.rpartition("p. ")
+        if a[1] and b[1] and a[0] == b[0]:
+            return "%spp. %s–%s" % (a[0], a[2], b[2])
+        return "%s to %s" % (first, last)
 
 
 def windows(para, size=700):
@@ -477,21 +575,57 @@ def top_passages(claim, src, k):
     return [(src.passages[i][0], src.passages[i][1], s) for s, i in scored[:k] if s > 0]
 
 
-def quote_check(quote, src):
-    q = norm(quote).strip(" .,;:")
-    for loc, text in src.pages:
-        if q in text:
-            return "found word for word, %s" % loc
+def find_in_order(parts, text):
+    """(start, end) of the parts of a quotation in text, in order, each within OMISSION_GAP
+    characters of the one before; or None."""
+    start = text.find(parts[0])
+    for _ in range(200):
+        if start < 0:
+            return None
+        pos = start + len(parts[0])
+        for p in parts[1:]:
+            k = text.find(p, pos)
+            if k < 0 or k - pos > OMISSION_GAP:
+                break
+            pos = k + len(p)
+        else:
+            return start, pos
+        start = text.find(parts[0], start + 1)
+    return None
+
+
+def closest(q, src):
+    """Where the source comes closest to q: the longest run of q found on a page."""
     best = (0, None, "")
     for loc, text in src.pages:
         sm = difflib.SequenceMatcher(None, q, text, autojunk=False)
         m = sm.find_longest_match(0, len(q), 0, len(text))
         if m.size > best[0]:
             best = (m.size, loc, text[max(0, m.b - 20): m.b + len(q) + 20])
-    if best[1] is None:
+    return best
+
+
+def quote_check(quote, src):
+    """A quotation against the source: word for word, across page breaks, and around an ellipsis
+    or words in square brackets, which the writer may leave out or add."""
+    parts = [p.strip(" .,;:") for p in OMISSION.split(norm(quote))]
+    parts = [p for p in parts if p]
+    if not parts:
         return "NOT FOUND in the source"
-    share = round(100 * best[0] / max(1, len(q)))
-    return "NOT word for word: the longest matching run is %d%% of the quote, %s: \"%s\"" % (share, best[1], trim(best[2], 160))
+    span = find_in_order(parts, src.full)
+    if span:
+        how = " (the words around the ellipsis or square brackets, in order)" if len(parts) > 1 else ""
+        return "found word for word%s, %s" % (how, src.locate(*span))
+    missing = [p for p in parts if p not in src.full]
+    if len(parts) > 1 and not missing:
+        return "NOT word for word: each part around the ellipsis or square brackets is in the source, but not together in this order"
+    q = max(missing, key=len) if len(parts) > 1 else parts[0]
+    size, loc, near = closest(q, src)
+    if loc is None:
+        return "NOT FOUND in the source"
+    what = "the quote" if len(parts) == 1 else "the part \"%s\"" % trim(q, 80)
+    return "NOT word for word: the longest matching run is %d%% of %s, %s: \"%s\"" % (
+        round(100 * size / max(1, len(q))), what, loc, trim(near, 160))
 
 
 def copied_check(claim, src, min_words=10):
@@ -514,7 +648,7 @@ def copied_check(claim, src, min_words=10):
 
 def number_check(value, src):
     pat = number_pattern(value)
-    pages = [loc for loc, text in src.pages if pat.search(text)]
+    pages = list(dict.fromkeys(loc for loc, text in src.pages if pat.search(text)))
     if not pages:
         return "%s: not in the source" % value
     return "%s: %s" % (value, ", ".join(pages[:4]) + (" and %d more" % (len(pages) - 4) if len(pages) > 4 else ""))

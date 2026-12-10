@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Correct quotes were reported as not word for word.** A quote that runs across a page break, or that leaves words out with an ellipsis or adds them in square brackets ("[sic]", "[T]he"), was reported as not word for word, inviting a `QUOTE-MISMATCH`. The quote is now found across pages ("pp. 4–5"), and the words around an ellipsis or brackets are checked in order. When a part is missing, the evidence names that part.
+- **Quotes in single quotation marks** ('...') were never checked. Apostrophes ("school's", "students'", "animnapu't") are not taken for quotation marks.
+- **A reference list headed in Filipino** ("Talasanggunian", "Mga Sanggunian", "Bibliograpiya") gave "No reference list found". The list now also ends at Filipino appendix and biography headings ("Apendiks A", "Dahong-dagdag A", "Talambuhay").
+
+### Added
+
+- **Tables are checked.** Each row of a table that cites a source, such as a synthesis matrix in Chapter 2, is a claim, located by the table's caption and row ("Table 2.1 row 3"). Before, every table was skipped. An Author column and a Year column are read together as a citation, and so is a cell like "Santos, 2019".
+
 ## 0.2.0 (2026-12-10)
 
 ### Fixed

@@ -19,7 +19,7 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
    ```
    python3 <this skill's folder>/scripts/extract.py draft.docx -o .audit/draft.md --split .audit/draft
    ```
-2. **Gather the evidence** with the script. It finds every cited sentence, matches each citation to its reference entry and source file, checks direct quotes and figures word for word, flags copied wording, and pulls the closest passages with page numbers:
+2. **Gather the evidence** with the script. It finds every cited sentence (and every row of a table that cites a source, such as a synthesis matrix, as one claim), matches each citation to its reference entry and source file, checks direct quotes and figures word for word, flags copied wording, and pulls the closest passages with page numbers:
    ```
    python3 <this skill's folder>/scripts/claims.py .audit/draft.md --sources sources -o .audit/evidence.md --cache .audit/sources
    ```
@@ -38,7 +38,7 @@ Work files go in `.audit/` in the student's project. Commands below use `python3
 | `PARTIAL` | The source supports part of it. A scope, condition, group or caveat in the source is missing from the sentence, or part of the sentence is not in the source. |
 | `OVERSTATED` | Stronger than the source: "proved" where it says "suggests", a cause where it shows a relationship, "all" or "every" where it studied one site or group, "most" from a minority. |
 | `MISREPRESENTED` | The source says something different or the opposite, a figure differs, or the finding belongs to someone else (another study the source only cites). |
-| `QUOTE-MISMATCH` | The words in quotation marks are not in the source word for word, or are on a different page than the one cited. |
+| `QUOTE-MISMATCH` | The words in quotation marks are not in the source word for word, or are on a different page than the one cited. An ellipsis or words in square brackets ("[sic]", "[T]he") are not a mismatch: the script checks the words around them, in order. |
 | `NOT-FOUND` | The source was read and searched, and does not say this. The claim may still be true: it needs a source that says it. |
 | `UNCHECKED` | No file, an unreadable file (a scan with no text layer), or an unreachable web page. Not a judgment: list it under **Sources to get**. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
