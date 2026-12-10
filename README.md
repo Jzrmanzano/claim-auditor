@@ -45,7 +45,7 @@ Claim Auditor opens the source first.
 | "Reyes and Cruz (2021) found that **72%**..." | `MISREPRESENTED` | p. 40: "**62%** preferred online enrollment" |
 | Garcia (2020): "a slow and **frustrating** process" | `QUOTE-MISMATCH` | p. 4: "a slow and **tiring** process" |
 | "...reduce paper use by half (Tan, 2017)" | `NOT-IN-REFERENCES` | Tan (2017) is not in the reference list |
-| "students who lived far from campus were the most likely..." | `SUPPORTED` + `COPIED` | p. 40: the same 19 words, no quotation marks |
+| "students who lived far from campus were the most likely..." | `SUPPORTED` + `COPIED` | p. 40: the same 18 words, no quotation marks |
 | "...(DepEd, 2022)" | `UNCHECKED` | DepEd Order No. 3 is cited, but there is no file for it |
 
 The full report is in [`examples/sample/audit.md`](examples/sample/audit.md).
@@ -58,7 +58,7 @@ The full report is in [`examples/sample/audit.md`](examples/sample/audit.md).
 | **Codex, Cursor, Gemini CLI, Copilot...** | `npx github:Jzrmanzano/claim-auditor install` | [Details](#codex-cursor-gemini-cli-copilot-and-more) |
 | **ChatGPT, Gemini or Claude.ai** | Download the [`chat/`](chat) folder | [Details](#chatgpt-gemini-or-claudeai) |
 
-Then put your sources in a folder and run:
+Then put your sources in a folder ([what you need](#before-you-start)) and run:
 
 ```
 /audit chapter2.docx sources/
@@ -88,11 +88,48 @@ Or with the skills CLI: `npx skills add Jzrmanzano/claim-auditor`.
 1. Create a Project. Paste [`chat/INSTRUCTIONS.md`](chat/INSTRUCTIONS.md) into its instructions and add [`chat/claim-auditor.md`](chat/claim-auditor.md) to its files.
 2. In a chat, attach your draft, your sources (or a .zip of them), and `claims.py`, `refs.py` and `extract.py` from [`chat/`](chat), then type `audit`.
 
+## Before you start
+
+You need three things in one folder:
+
+```
+my-thesis/
+├── chapter2.docx      your draft, with its reference list (.docx, .pdf, .md or .txt)
+├── sources/           the files you cited: PDFs, Word files, web pages saved as .html
+│   ├── santos-2019.pdf
+│   └── scan-003.pdf   file names don't matter: it reads the author and title inside
+└── links.txt          optional: links to sources you don't have as files
+```
+
+1. **Your draft.** A chapter or the whole thesis. Keep the reference list in it.
+2. **Your sources.** Every source you can get, in `sources/`. To keep a web page, open it in your browser and use *Save page as*. A scanned PDF (pictures of pages, no text) works with agents that can see PDF pages, such as Claude Code: it types out the pages it needs into `sources/`, and tells you to check quotes from it against the scan. With other agents, look for a copy with text or run OCR on it first.
+3. **Links (optional).** Links to sources you don't have as files. DOIs and URLs already in your reference list are found on their own. For others, make `links.txt` next to the draft (not inside `sources/`), one per line:
+   ```
+   Santos 2019 = https://doi.org/10.1234/nlrj.2019.015
+   Reyes 2021 = https://journal.example.edu.ph/article/44
+   ```
+
+Then run `/audit chapter2.docx sources/ links.txt`, or just ask: *"check if my sources say what I wrote in Chapter 2"*.
+
+### What it asks you first
+
+Claim Auditor asks only what it can't tell from your files, the way a careful assistant would, before it runs:
+
+- **Which part to check**, if the draft is a whole thesis. It suggests Chapter 2, where most citations are.
+- **Where your sources are**, if there is no `sources/` folder.
+
+After it matches your citations to your files, it lists the sources that have no file and asks one more question:
+
+> *5 of the 14 sources Chapter 2 cites have no file: Santos (2019), DepEd (2022), ... Do you want me to look for them online?*
+> **Yes, look for all of them** · **Only the ones with a link** · **No, list them as UNCHECKED**
+
+If you say yes, it searches only each reference's title, authors and year, never your draft. It saves every copy it finds into `sources/` with its link and the date, and checks that each one is the paper you cited (authors, year and title) before using it. It also tells you which references it could not find, or whose published details differ from your entry. Paywalled papers stay `UNCHECKED`. If it can only open the abstract, it checks only what the abstract says.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/audit <draft> [sources folder]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, and sentences that may need a citation. |
+| `/audit <draft> [sources folder] [links file]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, and sentences that may need a citation. |
 | `/audit-claim <sentence> \| <source file>` | Checks one sentence against one source. |
 
 Plain requests work too: *"check if my sources say what I wrote in Chapter 2"*.
@@ -115,16 +152,20 @@ The script does the matching. The agent only reads the evidence, so a long chapt
 | `MISREPRESENTED` | Different from the source, a changed figure, or someone else's finding. |
 | `QUOTE-MISMATCH` | The quoted words are not in the source word for word. |
 | `NOT-FOUND` | The source was searched and does not say this. |
-| `UNCHECKED` | No file for the source. Not a judgment. |
+| `UNCHECKED` | No file for the source, or a scan it could not read. Not a judgment. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
 
 Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR` when the year in the text differs from the reference list, `COPIED` for unquoted copied wording.
 
 ## FAQ
 
-**Does it look up papers online?** No. It checks only the files you give it, so nothing is judged from an AI's memory of a paper. If your agent can fetch web pages, it can save a cited web page into your sources folder first.
+**Does it look up papers online?** Only if you say yes. When some cited sources have no file and your agent can browse the web, it asks first ([what it asks](#what-it-asks-you-first)). Everything is judged from a saved file, never from an AI's memory of a paper.
 
 **My file names are messy. Will it still match?** Usually: it matches by author, year and title from the first page. A file that never names the author is not used, even with a similar title: the evidence points to it, and you confirm it. If it picks the wrong file, add a line like `Santos 2019 = scan-003.pdf` to a sources map and run it again.
+
+**I fixed my draft. Can it check again?** Yes: run `/audit` again on the revised draft. It writes `audit-2.md` next to the first report, with a **Since the last audit** section: which problems are fixed, which are still there, and any new ones, each with its old and new claim number. Sentences you didn't change keep their earlier verdicts.
+
+**My draft is in Filipino and my sources are in English.** That works. It judges the meaning, not the words, and searches an English source in English for a Filipino sentence's key terms.
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
 
@@ -137,7 +178,10 @@ Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR`
 ```
 npm test          # Node and Python tests
 npm run build     # regenerate chat/ after changing SKILL.md, the template or a script
+npm run eval      # verdict accuracy: a full audit of 59 graded claims with Claude Code (uses your account)
 ```
+
+The [verdict eval](eval/README.md) measures what the tests cannot: whether the agent gives each claim the right verdict, how often it calls a correct sentence a problem, and whether it ever judges a source it has no file for.
 
 `extract.py` and `refs.py` come from [PanelReady](https://github.com/Jzrmanzano/panelready).
 

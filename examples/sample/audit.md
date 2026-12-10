@@ -31,7 +31,7 @@ Flags: SECONDARY 1 (A5) · COPIED 1 (A8)
 3. **A7** · 2.1, p. 13 · `NOT-IN-REFERENCES` · Tan (2017)
    - Fix: add Tan (2017) to the references, with a file in sources/ so the claim can be checked. If you cannot find it, remove the claim.
 4. **A8** · 2.1, p. 13 · `SUPPORTED` + `COPIED` · Reyes and Cruz (2021)
-   - 19 words match the source on p. 40 without quotation marks.
+   - 18 words match the source on p. 40 without quotation marks.
    - Fix: put the copied words in quotation marks with the page, or say it in your own words.
 5. **A1** · 2.1, p. 12 · `OVERSTATED` · Santos (2019)
    - Draft: "proved... in every state university in the Philippines"
@@ -53,7 +53,7 @@ Flags: SECONDARY 1 (A5) · COPIED 1 (A8)
 | A5 | 2.1, p. 13 | Davis (1989) in Mendoza (2020) | OVERSTATED | SECONDARY | p. 46: Davis "proposed"; beta = 0.48 for intention to use | match Mendoza's wording; read Davis |
 | A6 | 2.1, p. 13 | DepEd (2022) | UNCHECKED | | no file for DepEd Order No. 3, s. 2022 | add the order to sources/ |
 | A7 | 2.1, p. 13 | Tan (2017) | NOT-IN-REFERENCES | | | add to references, or remove |
-| A8 | 2.1, p. 13 | Reyes and Cruz (2021) | SUPPORTED | COPIED | p. 40: same 19 words | quote it, or rewrite |
+| A8 | 2.1, p. 13 | Reyes and Cruz (2021) | SUPPORTED | COPIED | p. 40: same 18 words | quote it, or rewrite |
 
 ## Sources to get
 

@@ -22,7 +22,9 @@
   ],
   "scripts": {
     "build": "node tools/build.js",
-    "test": "node --test"
+    "test": "node --test",
+    "eval": "node eval/run.js",
+    "eval:score": "node eval/score.js"
   },
   "engines": {
     "node": ">=18"

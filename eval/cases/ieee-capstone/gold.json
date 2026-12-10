@@ -1,0 +1,43 @@
+{
+  "description": "An IT capstone with numbered (IEEE) citations.",
+  "claims": [
+    {
+      "text": "from about 6 minutes to under 1 minute",
+      "verdict": "SUPPORTED",
+      "why": "p. 10: from 6.2 to 0.8 minutes per class."
+    },
+    {
+      "text": "used by 1,500 students",
+      "verdict": "MISREPRESENTED",
+      "why": "p. 10: 850 students."
+    },
+    {
+      "text": "eliminate proxy attendance completely",
+      "verdict": "OVERSTATED",
+      "also": [
+        "MISREPRESENTED"
+      ],
+      "why": "p. 15: it reduced proxy attendance; students could still share screenshots."
+    },
+    {
+      "text": "highest when the apps worked offline",
+      "verdict": "SUPPORTED",
+      "why": "p. 55."
+    },
+    {
+      "text": "Torres [2] observed",
+      "verdict": "QUOTE-MISMATCH",
+      "why": "p. 58: 'ask them to log in repeatedly', not 'require frequent logins'."
+    },
+    {
+      "text": "Cloud hosting lowered",
+      "verdict": "UNCHECKED",
+      "why": "No file for [3]."
+    },
+    {
+      "text": "more accurate than QR codes",
+      "verdict": "NOT-IN-REFERENCES",
+      "why": "[4] is not in the reference list."
+    }
+  ]
+}
