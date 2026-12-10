@@ -9,7 +9,7 @@
     {
       "name": "claim-auditor",
       "description": "Checks every cited sentence in a thesis or paper against the source it cites, with page-level evidence.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "category": "learning",
       "source": "./"
     }
