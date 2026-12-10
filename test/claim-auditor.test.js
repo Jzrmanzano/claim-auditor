@@ -211,6 +211,29 @@ test('a wrong year points to the listed work, and Filipino research claims need 
   assert.doesNotMatch(out, /- Kabanata 2: Ayon sa pag-aaral na ito/);
 });
 
+test('a reference list headed in Filipino is found, and ends at the appendices', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Kabanata 2', '',
+    'Mabilis ang online enrollment (Santos, 2019). Ginamit ang talatanungan ni Fake (2001).', '',
+    '# Talasanggunian', '',
+    'Santos, J. (2019). Effects of online enrollment on student waiting time.', '',
+    '## Apendiks A', '',
+    'Talatanungan (Fake, 2001)', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /Santos \(2019\)\*\* → Santos, J\. \(2019\)/);
+  // The appendix is not part of the list, so Fake (2001) is not a reference.
+  assert.match(block(out, 'A2'), /Fake \(2001\)\*\* → NOT IN THE REFERENCE LIST/);
+  // In a PDF, the Filipino headings are found too.
+  const code = 'import sys; sys.path.insert(0, sys.argv[1]); from extract import pdf_heading_level as h\n' +
+    'cases = [("TALASANGGUNIAN",1),("MGA SANGGUNIAN",1),("BIBLIOGRAPIYA",1),("MGA APENDIKS",1),("APENDIKS A",2),' +
+    '("Apendiks B: Talatanungan",2),("DAHONG-DAGDAG C",2),("Apendiks ang talatanungan na ginamit",0)]\n' +
+    'bad = [c for c in cases if h(c[0]) != c[1]]\nprint(bad); sys.exit(1 if bad else 0)';
+  const r = spawnSync(PY[0], [...PY.slice(1), '-c', code, path.dirname(CLAIMS)], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
