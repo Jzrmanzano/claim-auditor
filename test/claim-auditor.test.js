@@ -234,6 +234,69 @@ test('a reference list headed in Filipino is found, and ends at the appendices',
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
 
+test('a quotation is found across a page break, around an ellipsis or brackets, and in single quotation marks', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'sources', 'garcia-2020.md'), [
+    '# Problems of manual enrollment', '', 'Maria Garcia, 2020', '',
+    '[p. 4 · PDF page 4]', '', 'Interviews showed that manual enrollment is a slow and tir-', '',
+    '[p. 5 · PDF page 5]', '', 'ing process for both students and registrar staff, especially in the first week.', ''].join('\n'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '',
+    'Garcia (2020) called it "a slow and tiring process for both students and registrar staff" (p. 4).', '',
+    'Garcia (2020) called it "a slow and tiring process ... for both students" (p. 4).', '',
+    'Garcia (2020) wrote that "[I]nterviews [with staff] showed that manual enrollment is a slow [sic]" (p. 4).', '',
+    'Garcia (2020) called it \'a slow and tiring process for both students\' (p. 4).', '',
+    'Garcia (2020) called it "a slow and tiring process ... for all the parents" (p. 4).', '',
+    'The school\'s rule is that students\' records stay with the registrar (Garcia, 2020).', '',
+    '# References', '', 'Garcia, M. (2020). Problems of manual enrollment. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  // Across the page break, even with the word hyphenated there.
+  assert.match(block(out, 'A1'), /found word for word, pp\. 4–5/);
+  // The words around an ellipsis, and around square brackets, in order.
+  assert.match(block(out, 'A2'), /found word for word \(the words around the ellipsis or square brackets, in order\), pp\. 4–5/);
+  assert.match(block(out, 'A3'), /found word for word \(the words around the ellipsis or square brackets, in order\), p\. 4/);
+  // Single quotation marks.
+  assert.match(block(out, 'A4'), /Quote "a slow and tiring process for both students": found word for word, pp\. 4–5/);
+  // A part that is not in the source is named.
+  assert.match(block(out, 'A5'), /NOT word for word: the longest matching run is \d+% of the part "for all the parents"/);
+  // Apostrophes are not quotation marks.
+  assert.doesNotMatch(block(out, 'A6'), /Quote/);
+});
+
+test('each row of a table is a claim, with its author and year cells read as a citation', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'draft.md'), [
+    '# Chapter 2', '', '[p. 14 · PDF page 22]', '',
+    'Table 2.1. Synthesis of related studies', '',
+    '| Author | Year | Findings |', '|---|---|---|',
+    '| Santos | 2019 | Online enrollment proved to cut waiting time in every state university |',
+    '| Reyes & Cruz, 2021 | | 72% preferred online enrollment |',
+    '| Lim et al. (2018) | 2018 | Processing time fell from 45 to 12 minutes |', '',
+    'Mas mabilis ang online (Santos, 2019).', '',
+    '| Author | Findings |', '|---|---|', '| Tan (2017) | Paper use fell by half |', '',
+    '| Region | Source |', '|---|---|', '| Ilocos | Census, 2020 |', '',
+    '# References', '',
+    'Lim, R., Ramos, P., & Villanueva, J. (2018). Design and evaluation of an online enrollment system for a state university.', '',
+    'Reyes, A., & Cruz, B. (2021). Student preferences for online services in state universities.', '',
+    'Santos, J. (2019). Effects of online enrollment on student waiting time.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]);
+  assert.match(out, /Citations: author-date\. 5 cited sentences/);
+  // The table's caption and the row number locate the claim; the author and year columns make the citation.
+  assert.match(block(out, 'A1'), /^## A1 · Chapter 2, p\. 14, Table 2\.1 row 1\r?\n\r?\n> Santos \(2019\) \| Online enrollment proved/);
+  assert.match(block(out, 'A1'), /`santos-2019\.md` \(matched/);
+  // "Reyes & Cruz, 2021" in one cell is a citation too.
+  assert.match(block(out, 'A2'), /Reyes & Cruz \(2021\)\*\* → Reyes, A\., & Cruz, B\./);
+  assert.match(block(out, 'A2'), /72%: not in the source/);
+  // A year column is not a figure to check.
+  assert.match(block(out, 'A3'), /Figures: 45: p\. 26; 12: p\. 26\r?\n/);
+  // A table with no caption before it.
+  assert.match(out, /## A5 · Chapter 2, p\. 14, table row 1/);
+  assert.match(out, /## Cited in the text but not in the reference list\s+- Tan \(2017\) \(first in A5\)\r?\n\r?\n/);
+  // "Census, 2020" outside the Author (or first) column is not taken for a citation.
+  assert.doesNotMatch(out, /Census/);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
