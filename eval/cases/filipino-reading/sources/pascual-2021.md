@@ -14,7 +14,7 @@ This quasi-experimental study involved 64 Grade 4 learners from two public eleme
 
 ## Results
 
-Learners whose parents read with them at home at least three times a week gained more than learners whose parents did not (mean gains of 10.2 and 6.9 within the intervention group). Gains in word recognition were smaller than gains in comprehension.
+In both groups, learners whose parents read to them at home gained more than learners whose parents did not (mean gains of 7.1 and 4.0 points). Gains in word recognition were smaller than gains in comprehension.
 
 [p. 71 · PDF page 11]
 

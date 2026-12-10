@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3 (2026-12-10)
+
+### Fixed
+
+- **Python on Windows was sometimes taken for missing.** On Windows, `python3` usually answers "Python was not found" from the Microsoft Store even when Python is installed. The agent sometimes stopped there and checked everything by eye, skipping the copied-wording check (3 of 20 eval runs). It now tries `python3`, then `py -3`, then `python`, and checks by eye only when all three fail, saying in the report that copied wording was not checked.
+
+### Changed
+
+- **Clearer lines between verdicts.** Two rules settle claims where two verdicts both fit, which runs of the eval judged differently: a sentence that widens what the source studied ("every province regardless of the weather") is `OVERSTATED`, even when the source warns against it; a finding or recommendation the source never makes is `NOT-FOUND` when the source is silent on it, and `MISREPRESENTED` only when the source states something that conflicts with it.
+
 ## 0.3.2 (2026-12-10)
 
 ### Added

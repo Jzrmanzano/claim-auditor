@@ -64,7 +64,7 @@ Then put your sources in a folder ([what you need](#before-you-start)) and run:
 /audit chapter2.docx sources/
 ```
 
-Python 3 is recommended (for PDFs, also `pip install pypdf`). Without it, the agent reads the sources itself and checks quotes and figures by eye.
+Python 3 is recommended (for PDFs, also `pip install pypdf`). On Windows, the agent tries `py -3` when `python3` is not found, so a normal Python install works. Without Python, the agent reads the sources itself and checks quotes and figures by eye, and copied wording is not checked.
 
 ### Claude Code
 

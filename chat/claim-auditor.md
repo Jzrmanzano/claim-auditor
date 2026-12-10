@@ -25,7 +25,9 @@ A citation can be real and correctly formatted and still be wrong, because the s
 - **The sources**: one folder with the files the draft cites (PDF, Word, `.txt`, `.md`, or a web page saved as `.html`). File names do not matter, but `santos-2019.pdf` matches fastest. Do not stop if some are missing: claims without a file are listed as `UNCHECKED`.
 - **Links** (optional), for sources the student has no file for. A URL or DOI in a reference entry is found by the script. The student can add others in a text file next to the draft, not inside the sources folder, one per line: `Santos 2019 = https://doi.org/10.1234/abcd`. Pass it with `--map`; the same file can also map files (`Santos 2019 = scan-003.pdf`).
 
-Work files go in `.audit/` in the student's project. Commands below use `python3`; on Windows, use `py -3` if `python3` is not found.
+Work files go in `.audit/` in the student's project.
+
+**Find Python before step 1.** Run `python3 --version`; if it fails, `py -3 --version`; if that fails, `python --version`. Use the first that prints `Python 3` in place of `python3` in every command below. On Windows, `python3` often answers "Python was not found" (a Microsoft Store shortcut) even when Python is installed, and `py -3` works: never conclude that Python is missing from `python3` alone. Only when all three fail, follow the without-Python step below.
 
 ### Ask first
 Settle what you need before you run anything, as a careful assistant would. Ask only what the request and the folder do not already answer: look for the draft and a `sources/` folder yourself first, and do not ask about something you can find. Ask all of a round's questions at once: with your question tool if you have one (in Claude Code, AskUserQuestion), recommended option first; otherwise in one short message, numbered, each with its default. If the request says not to ask, or no one can answer (a scheduled or automated run), use the defaults and say which ones you used.
@@ -64,7 +66,7 @@ Never search the web for sources before the student says yes. If a student asked
    - The evidence lists each cited source with no file, with its link when there is one. If there are any, ask question 3 now.
    - A scanned PDF, with no text for the script to read, is listed under "Source files that could not be read". If you can see a PDF's pages (in Claude Code, Read shows them), transcribe it: see **Scanned sources** below. If you cannot, its claims are `UNCHECKED`: tell the student to find a copy with text, or run OCR on it.
    - **Auditing again after revisions**: keep the earlier files and number the new ones (`evidence-2.md`, `audit-2.md`, then `-3`), and add `--previous` with the last round's evidence file (`--previous .audit/evidence.md`). Each claim then says which claim it was: the same sentence, revised (with the old wording), or new; claims gone from the draft are listed at the top.
-   - Without Python: read the draft and each source yourself and follow the same steps, and tell the student that quotes and figures were checked by eye.
+   - Without Python (all three commands failed): read the draft and each source yourself and follow the same steps. Say at the top of the report and in your reply that quotes and figures were checked by eye and copied wording was not checked, and that installing Python 3 gives the full check.
 3. **Get the sources from the web**, only if the student said yes to question 3: see **Sources from the web** below. Transcribe scanned sources: see **Scanned sources**. Then run step 2 again so the new files are matched.
 4. **Judge every claim** in the evidence file, one sentence against one source at a time, using the verdicts below. The passages are the closest by word overlap, not always the right ones: before you give `NOT-FOUND` or `MISREPRESENTED`, search the converted source in `.audit/sources/` for the claim's key terms and figures (Grep, not a full read). Judge from the source text only.
    - When the evidence says the sentence and the source are in different languages (a Filipino draft citing an English paper), the passages are found through a short Filipino-English word list and can still miss: search the source for the key terms in the source's language, and for the figures, before you judge.
@@ -100,6 +102,10 @@ A scanned PDF has pictures of pages and no text. If you can see a PDF's pages:
 | `NOT-FOUND` | The source was read and searched, and does not say this. The claim may still be true: it needs a source that says it. |
 | `UNCHECKED` | No file, an unreadable file (a scan you could not transcribe), an unreachable web page, or only an abstract that does not cover the claim. Not a judgment: list it under **Sources to get**. |
 | `NOT-IN-REFERENCES` | Cited in the text, missing from the reference list. |
+
+When two verdicts seem to fit:
+- **`OVERSTATED`, not `MISREPRESENTED`**, for a sentence that widens what the source studied ("every", "all", "regardless of", "always"), even when the source warns against widening it. Example: the source covers one province in two years of good weather and says yields may differ in drought years; "in every province regardless of the weather" is `OVERSTATED`.
+- **`NOT-FOUND`, not `MISREPRESENTED`**, for a sentence that credits the source with a finding or recommendation it does not make, when the source is silent on it. Example: the source recommends explaining how reliable forecasts are and never mentions text messages; "Reyes recommended sending forecasts by text message" is `NOT-FOUND`, and the fix names what Reyes did recommend. It is `MISREPRESENTED` only when the source states something that conflicts with the sentence: the opposite result, another figure, or someone else's finding.
 
 Add these flags to any verdict when they apply:
 - `SECONDARY`: an "as cited in" (or "na sinipi sa", "binanggit ni") citation. You can only check that the citing source says it. Tell the student that panels often ask for the original, and to read and cite it if they can get it.
