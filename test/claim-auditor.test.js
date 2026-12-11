@@ -465,6 +465,27 @@ test('references never cited in the draft are listed, searching every chapter', 
   assert.doesNotMatch(claims([path.join(SAMPLE, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]), /never cited in the draft/);
 });
 
+test('a reference whose author the draft names outside a citation is listed apart, with the sentence', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'sources'));
+  fs.writeFileSync(path.join(dir, 'draft.md'), ['# Chapter 2', '',
+    'In a 2016 study of three schools, Ramos observed that tutors gained confidence. Long sessions tire learners (Cruz, 2020). '
+    + 'Tutoring helps (Lim, Ramos, & Villanueva, 2018). As dela Cruz noted, peers help.', '',
+    '# References', '', 'Cruz, M. (2020). Slow enrollment. Journal.', '', 'dela Cruz, A. (2015). Peers. Journal.', '',
+    'Lim, R., Ramos, P., & Villanueva, J. (2018). Online systems. Journal.', '', 'Long, T. (2017). Session length. Journal.', '',
+    'Ramos, E. (2016). What tutors gain. Journal.', ''].join('\n'));
+  const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  const never = out.split('## In the reference list but never cited in the draft')[1].split('\n## ')[0];
+  const named = out.split('## In the reference list, and the author is named in the draft without a citation the script reads')[1].split('\n## ')[0];
+  // "Long sessions" opens a sentence without the year: not Long (2017), which stays never cited.
+  assert.match(never, /- Long, T\. \(2017\)/);
+  assert.doesNotMatch(never, /Ramos|dela Cruz/);
+  assert.match(named, /- Ramos, E\. \(2016\)[^\n]*\n {2}- Chapter 2: In a 2016 study of three schools, Ramos observed/);
+  assert.match(named, /- dela Cruz, A\. \(2015\)[^\n]*\n {2}- Chapter 2: As dela Cruz noted/);
+  // Ramos as a co-author inside a citation the script read is not a mention.
+  assert.doesNotMatch(named, /Tutoring helps|Long/);
+});
+
 test('two works by one author in one year: 2021a and 2021b go to their own entries', { skip: !PY && 'no Python' }, () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sources'));

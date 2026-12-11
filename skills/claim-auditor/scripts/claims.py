@@ -39,6 +39,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import refs  # noqa: E402  (same folder)
@@ -1213,7 +1214,44 @@ def never_cited(entries, claims):
     return [e for e in entries if id(e) not in cited]
 
 
-def write_evidence(claims, uncited, sources, problems, manual, top, numbered, links=None, previous=None, unused=()):
+def plain(text):
+    """Without accents, keeping case: "García" -> "Garcia"."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def named_in_draft(unused, body_lines, claims):
+    """Of the references never cited, those whose first author the draft names outside every citation
+    the script reads, as in "In a 2016 study of three schools, Ramos found": [(entry, [(loc, sentence)])].
+    Only a reader can tell whether such a sentence cites the work. The name must match in case, and at
+    the start of a sentence the year must be there too, so "Long sessions tire learners" is not taken
+    for Long (2017)."""
+    names = []
+    for e in unused:
+        words = re.findall(r"[^\W\d_]+", plain(refs.clean_author(e.authors)))
+        if not words or len("".join(words)) < 2:
+            continue
+        first = words[0]
+        # "dela Cruz" in the list is "Dela Cruz" at the start of a sentence.
+        head = "[%s%s]%s" % (first[0].upper(), first[0], re.escape(first[1:])) if first[0].islower() else re.escape(first)
+        pattern = re.compile(r"(?<![^\W\d_])" + r"\s+".join([head] + [re.escape(w) for w in words[1:]]) + r"(?![^\W\d_])")
+        names.append((e, pattern, refs.name_key(refs.clean_author(e.authors)), refs.base_year(e.year) if e.year else None))
+    if not names:
+        return []
+    cites = {(c.loc, c.sentence): c.candidates for c in claims}
+    found = {}
+    for loc, text, row in draft_chunks(body_lines):
+        for sentence in [text] if row else split_sentences(text):
+            s = plain(sentence)
+            for e, pattern, key, year in names:
+                # "(Lim, Ramos, & Villanueva, 2018)" names Ramos in a citation the script read.
+                if any(key in c.keys for c in cites.get((loc, sentence), [])):
+                    continue
+                if any(s[:m.start()].strip() or (year and year in s) for m in pattern.finditer(s)):
+                    found.setdefault(id(e), (e, []))[1].append((loc, sentence))
+    return [found[id(e)] for e in unused if id(e) in found]
+
+
+def write_evidence(claims, uncited, sources, problems, manual, top, numbered, links=None, previous=None, unused=(), named=()):
     cache, missing_files, no_entry, year_differs, missing_links = {}, {}, {}, {}, {}
     links = links or {}
     match, gone = compare_previous(claims, previous) if previous is not None else ({}, [])
@@ -1294,6 +1332,14 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered, li
         head += ["## In the reference list but never cited in the draft", "",
                  "Searched the whole draft. If the draft is one chapter of a thesis, these may be cited in another chapter.", ""]
         head += ["- %s" % trim(e.text, 160) for e in unused] + [""]
+    if named:
+        head += ["## In the reference list, and the author is named in the draft without a citation the script reads", "",
+                 "Not listed as never cited. Read each sentence: if it cites the reference (\"In a 2016 study, Ramos found\"), "
+                 "the reference is used; if it means someone else, the reference is never cited.", ""]
+        for e, where in named:
+            head.append("- %s" % trim(e.text, 160))
+            head += ["  - %s: %s" % (loc, trim(sentence, 200)) for loc, sentence in where[:3]]
+        head.append("")
     if uncited:
         head += ["## Sentences that may need a citation (no citation, but they report what research or data says)", ""]
         head += ["- %s: %s" % (loc, trim(s, 200)) for loc, s in uncited[:40]] + [""]
@@ -1363,15 +1409,18 @@ def main(argv):
     manual, links = read_map(args.map, sources) if args.map else ({}, {})
     claims, uncited = find_claims(body, entries, numbered)
     # Never-cited references: search the whole draft, not only the part being audited.
-    whole = find_claims(read_draft(args.draft)[0], entries, numbered)[0] if args.part else claims
+    whole_body = read_draft(args.draft)[0] if args.part else body
+    whole = find_claims(whole_body, entries, numbered)[0] if args.part else claims
     unused = never_cited(entries, whole)
+    named = named_in_draft(unused, whole_body, whole)
+    unused = [e for e in unused if all(e is not n for n, _ in named)]
     previous = None
     if args.previous:
         if not os.path.isfile(args.previous):
             sys.exit("%s: no such evidence file. Give the evidence file of the earlier audit." % args.previous)
         previous = read_previous(args.previous)
     lines, n_missing, n_unlisted, n_year, n_unused = write_evidence(
-        claims, uncited, sources, problems, manual, args.top, numbered, links, previous, unused)
+        claims, uncited, sources, problems, manual, args.top, numbered, links, previous, unused, named)
     text = "\n".join(lines).rstrip() + "\n"
     if args.out:
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
@@ -1379,8 +1428,9 @@ def main(argv):
             f.write(text)
         print("wrote %s: %d cited sentences, %d source files read, %d cited sources with no file, "
               "%d citations not in the references, %d with a year that differs, %d references never cited, "
-              "%d sentences that may need a citation."
-              % (args.out, len(claims), len(sources), n_missing, n_unlisted, n_year, n_unused, len(uncited)))
+              "%s%d sentences that may need a citation."
+              % (args.out, len(claims), len(sources), n_missing, n_unlisted, n_year, n_unused,
+                 "%d whose author is named without a citation it reads, " % len(named) if named else "", len(uncited)))
     else:
         sys.stdout.write(text)
     return 0
