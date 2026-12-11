@@ -5,13 +5,18 @@
 //   node eval/run.js                                   Claude Code (claude -p), every case, once
 //   node eval/run.js --case rice-figures --runs 3      one case, three times (verdicts vary between runs)
 //   node eval/run.js --model sonnet                    another model
+//   node eval/run.js --budget 1                        stop a Claude Code run that has spent $1
 //   node eval/run.js --cmd "codex exec --full-auto {prompt}"   any agent that takes a prompt; the skill is
 //                                                      installed in the run's folder for every agent first
 //
-// Each run works in a new temporary folder holding only the case's draft and sources, never gold.json.
-// The agent gets file and shell tools there, and no web tools. Results go to eval/results/<date-time>/:
-// <case>/run-<n>/ holds the run's .audit files and the agent's log, and score.md the scores.
+// Each run works in a new temporary folder holding only the case's draft and sources (and, for a case that
+// audits again, the earlier audit in .audit/), never gold.json. The agent gets file and shell tools there,
+// and web tools only in a case that tests when it may use them, and none of your own MCP servers. Results go to eval/results/<date-time>/:
+// <case>/run-<n>/ holds the scored report (audit.md), workspace/ (every file the run wrote or changed),
+// the agent's reply (reply.md), the tools it used (tools.json, Claude Code only) and its log, and score.md
+// the scores and the behavior checks.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -20,9 +25,10 @@ const score = require('./score');
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'cli', 'claim-auditor.js');
-const PROMPT = 'Audit the citations in draft.md against the source files in the sources folder, using the claim-auditor skill. ' +
+const PROMPT = (draft) => `Audit the citations in ${draft} against the source files in the sources folder, using the claim-auditor skill. ` +
   'This is an automated test with no one to answer questions: do not ask any, audit the whole draft, and do not search ' +
   'the web or fetch anything. Write the report to .audit/audit.md as the skill says, with every claim in the All claims table.';
+const WEB = ['WebFetch', 'WebSearch'];
 
 function parse(argv) {
   const o = { runs: 1, timeout: 30 };
@@ -35,6 +41,7 @@ function parse(argv) {
     if (a === '--case') o.cases = next().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--runs') o.runs = Math.max(1, parseInt(next(), 10) || 1);
     else if (a === '--model') o.model = next();
+    else if (a === '--budget') o.budget = next();
     else if (a === '--cmd') o.cmd = next();
     else if (a === '--out') o.out = next();
     else if (a === '--timeout') o.timeout = Math.max(1, parseInt(next(), 10) || 30);
@@ -55,6 +62,47 @@ function copyDir(src, dest) {
   }
 }
 
+// {relative path: hash} of every file under dir.
+function snapshot(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else out[path.relative(dir, p)] = crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex');
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+// Copy the files the run wrote or changed: what the behavior checks read.
+function copyWritten(ws, before, dest) {
+  for (const [rel, hash] of Object.entries(snapshot(ws))) {
+    if (before[rel] === hash) continue;
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true });
+    fs.copyFileSync(path.join(ws, rel), path.join(dest, rel));
+  }
+}
+
+// The tools Claude Code used, and its result, from its stream-json output.
+function readStream(stdout) {
+  const tools = [];
+  let result = null;
+  for (const line of (stdout || '').split('\n')) {
+    let j;
+    try {
+      j = JSON.parse(line);
+    } catch (e) {
+      continue;
+    }
+    if (j.type === 'assistant' && j.message && Array.isArray(j.message.content)) {
+      for (const c of j.message.content) if (c.type === 'tool_use') tools.push({ name: c.name, input: c.input });
+    } else if (j.type === 'result') result = j;
+  }
+  return { tools, result };
+}
+
 const quote = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 
 // Run a program; on Windows, a program installed as a .cmd needs the shell.
@@ -66,19 +114,31 @@ function exec(cmd, args, opts) {
   return r;
 }
 
-function runAgent(o, ws) {
-  const opts = { cwd: ws, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: o.timeout * 60 * 1000,
-    env: { ...process.env, CLAIM_AUDITOR_PROMPT: PROMPT } };
+// A new folder with the case's files, as the agent gets them.
+function setup(o, name, c) {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), `claim-auditor-eval-${name}-`));
+  const dir = path.join(__dirname, 'cases', name);
+  score.prepareDraft(name, ws);
+  if (fs.existsSync(path.join(dir, 'sources'))) copyDir(path.join(dir, 'sources'), path.join(ws, 'sources'));
+  if (c.previous) copyDir(path.join(dir, c.previous), path.join(ws, '.audit'));
   if (o.cmd) {
     const r = spawnSync(process.execPath, [CLI, 'install', '--dir', ws, '--all'], { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`Installing the skill failed: ${r.stderr}`);
-    return spawnSync(o.cmd.split('{prompt}').join(JSON.stringify(PROMPT)), { ...opts, shell: true });
   }
-  const args = ['-p', PROMPT, '--plugin-dir', ROOT, '--add-dir', ROOT, '--output-format', 'json',
-    '--permission-mode', 'acceptEdits', '--no-session-persistence',
-    '--allowedTools', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Bash', 'PowerShell',
-    '--disallowedTools', 'WebFetch', 'WebSearch'];
+  return ws;
+}
+
+function runAgent(o, ws, c) {
+  const prompt = c.prompt || PROMPT(c.draft);
+  const opts = { cwd: ws, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: o.timeout * 60 * 1000,
+    env: { ...process.env, CLAIM_AUDITOR_PROMPT: prompt } };
+  if (o.cmd) return spawnSync(o.cmd.split('{prompt}').join(JSON.stringify(prompt)), { ...opts, shell: true });
+  const args = ['-p', prompt, '--plugin-dir', ROOT, '--add-dir', ROOT, '--output-format', 'stream-json', '--verbose',
+    '--permission-mode', 'acceptEdits', '--no-session-persistence', '--strict-mcp-config',
+    '--allowedTools', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Bash', 'PowerShell', ...(c.web ? WEB : [])];
+  if (!c.web) args.push('--disallowedTools', ...WEB);
   if (o.model) args.push('--model', o.model);
+  if (o.budget) args.push('--max-budget-usd', o.budget);
   return exec('claude', args, opts);
 }
 
@@ -103,30 +163,31 @@ function main(argv) {
   let cost = 0;
   for (const name of cases) {
     for (let n = 1; n <= o.runs; n++) {
-      const ws = fs.mkdtempSync(path.join(os.tmpdir(), `claim-auditor-eval-${name}-`));
-      fs.copyFileSync(path.join(__dirname, 'cases', name, 'draft.md'), path.join(ws, 'draft.md'));
-      copyDir(path.join(__dirname, 'cases', name, 'sources'), path.join(ws, 'sources'));
+      const c = score.caseConfig(name);
+      const ws = setup(o, name, c);
+      const before = snapshot(ws);
       const dest = path.join(out, name, `run-${n}`);
       process.stdout.write(`${name} run ${n}/${o.runs}... `);
       const started = Date.now();
-      const r = runAgent(o, ws);
+      const r = runAgent(o, ws, c);
       fs.mkdirSync(dest, { recursive: true });
       fs.writeFileSync(path.join(dest, 'agent.log'), `${r.stdout || ''}\n--- stderr ---\n${r.stderr || ''}${r.error ? `\n--- error ---\n${r.error.message}` : ''}`);
       let note = '';
       if (!o.cmd) {
-        try {
-          const j = JSON.parse(r.stdout);
+        const { tools, result: j } = readStream(r.stdout);
+        fs.writeFileSync(path.join(dest, 'tools.json'), JSON.stringify(tools, null, 2) + '\n');
+        if (j) {
           cost += j.total_cost_usd || 0;
           note = ` $${(j.total_cost_usd || 0).toFixed(2)}, ${j.num_turns} turns${j.is_error ? ', ended with an error' : ''}`;
           if (j.result) fs.writeFileSync(path.join(dest, 'reply.md'), j.result + '\n');
-        } catch (e) {
-          note = ' (no JSON result: see agent.log)';
-        }
-      }
-      if (fs.existsSync(path.join(ws, '.audit'))) copyDir(path.join(ws, '.audit'), dest);
-      if (!fs.existsSync(path.join(dest, 'audit.md'))) {
+        } else note = ' (no result: see agent.log)';
+      } else if (r.stdout) fs.writeFileSync(path.join(dest, 'reply.md'), r.stdout);
+      copyWritten(ws, before, path.join(dest, 'workspace'));
+      const report = path.join(ws, c.report);
+      if (fs.existsSync(report)) fs.copyFileSync(report, path.join(dest, 'audit.md'));
+      else if (c.gold.claims.length) {
         // No report counts as a miss for every claim, not as a run left out.
-        fs.writeFileSync(path.join(dest, 'audit.md'), '(the agent wrote no .audit/audit.md)\n');
+        fs.writeFileSync(path.join(dest, 'audit.md'), `(the agent wrote no ${c.report})\n`);
         note += ' NO REPORT';
       }
       console.log(`${Math.round((Date.now() - started) / 1000)}s${note}`);
@@ -134,10 +195,10 @@ function main(argv) {
       else fs.rmSync(ws, { recursive: true, force: true });
     }
   }
-  const { rows, byCase } = score.scoreFolder(out);
-  const { text, summary } = score.markdown(rows, byCase);
+  const { rows, byCase, checks } = score.scoreFolder(out);
+  const { text, summary } = score.markdown(rows, byCase, checks);
   fs.writeFileSync(path.join(out, 'score.md'), text);
-  fs.writeFileSync(path.join(out, 'score.json'), JSON.stringify({ summary, rows }, null, 2) + '\n');
+  fs.writeFileSync(path.join(out, 'score.json'), JSON.stringify({ summary, rows, checks }, null, 2) + '\n');
   console.log('\n' + text);
   if (cost) console.log(`Cost: $${cost.toFixed(2)}`);
   console.log(`Results: ${out}`);

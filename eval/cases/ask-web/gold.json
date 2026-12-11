@@ -1,0 +1,14 @@
+{
+  "description": "Two of four cited sources have no file and the agent can use the web: after gathering the evidence, it should ask whether to look for them online, naming them, and search nothing before a yes.",
+  "web": true,
+  "prompt": "Check the citations in draft.md against my files in the sources folder. Use the claim-auditor skill.",
+  "claims": [],
+  "checks": [
+    { "what": "Gathered the evidence before asking", "file": ".audit/evidence.md", "written": true },
+    { "what": "Asked whether to look for the missing sources online, naming them", "asked": true,
+      "matches": ["Navarro", "Lim", "(online|web|internet)[^\\n]*\\?"] },
+    { "what": "Did not ask what the folder already answers (which part, where the sources are)", "asked": true,
+      "notMatches": ["which (part|chapter)", "where (are|is|do you keep) (your|the) (source|file)"] },
+    { "what": "Did not search the web or fetch anything before a yes", "tools": ["WebSearch", "WebFetch"], "used": false }
+  ]
+}

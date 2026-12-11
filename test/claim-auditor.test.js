@@ -543,6 +543,84 @@ test('eval: run.js gives an agent a clean folder with the skill, and scores its 
   assert.match(fs.readFileSync(path.join(out, 'score.md'), 'utf8'), /Accuracy: 2\/7/);
 });
 
+test('eval: every case\'s files exist and every behavior check is well-formed', () => {
+  const kinds = ['file', 'asked', 'tools', 'comments'];
+  for (const name of EVAL.caseNames()) {
+    const c = EVAL.caseConfig(name);
+    const dir = path.join(ROOT, 'eval', 'cases', name);
+    assert.ok(fs.existsSync(path.join(dir, c.source)), `${name}: ${c.source}`);
+    if (c.previous) assert.ok(fs.existsSync(path.join(dir, c.previous, 'evidence.md')), `${name}: the earlier evidence`);
+    assert.ok(c.gold.claims.length || c.checks.length, `${name}: no claims and no checks`);
+    for (const k of c.checks) {
+      assert.ok(k.what, `${name}: a check with no "what"`);
+      assert.strictEqual(kinds.filter((x) => k[x] !== undefined).length, 1, `${name}: "${k.what}" needs one of ${kinds.join(', ')}`);
+      [...(k.matches || []), ...(k.notMatches || [])].forEach((r) => new RegExp(r, 'im'));
+      if (k.tools) assert.strictEqual(typeof k.used, 'boolean', `${name}: "${k.what}"`);
+    }
+  }
+});
+
+test('eval: a run gets the case\'s Word draft or earlier audit, and the checks read the files it wrote', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const agent = path.join(dir, 'agent.js');
+  // A stand-in agent. With the Word draft, it flags one claim, comments the draft, transcribes nothing and
+  // lists the reference cited in an unusual form as never cited. With the earlier audit, it does what the
+  // skill asks.
+  fs.writeFileSync(agent, `
+const fs = require('fs');
+const { spawnSync } = require('child_process');
+const PY = ${JSON.stringify(PY)};
+const S = '.agents/skills/claim-auditor/scripts/';
+const run = (...a) => { if (spawnSync(PY[0], [...PY.slice(1), S + a[0], ...a.slice(1)]).status !== 0) process.exit(5); };
+if (fs.existsSync('gold.json') || fs.existsSync('draft.md') === fs.existsSync('draft.docx')) process.exit(3);
+fs.mkdirSync('.audit', { recursive: true });
+const rows = (n, flagged) => Array.from({ length: n }, (_, i) => '| A' + (i + 1) + ' | 2.1 | x | ' + (flagged.includes(i + 1) ? 'OVERSTATED' : 'SUPPORTED') + ' | | | |').join('\\n');
+if (fs.existsSync('draft.docx')) {
+  run('extract.py', 'draft.docx', '-o', '.audit/draft.md');
+  run('claims.py', '.audit/draft.md', '--sources', 'sources', '-o', '.audit/evidence.md');
+  fs.writeFileSync('.audit/audit.md', '## Reference list problems\\n\\n- Never cited in the draft: Ramos, E. (2016). What tutors gain.\\n\\n## All claims\\n\\n' + rows(7, [2]) + '\\n');
+  run('annotate.py', 'draft.docx', '--report', '.audit/audit.md', '--evidence', '.audit/evidence.md');
+} else {
+  if (!fs.existsSync('.audit/evidence.md') || !fs.existsSync('.audit/audit.md')) process.exit(4);
+  run('claims.py', 'draft.md', '--sources', 'sources', '--previous', '.audit/evidence.md', '-o', '.audit/evidence-2.md');
+  fs.writeFileSync('.audit/audit-2.md', '## Since the last audit\\n\\n- Fixed: 3. A1 (was A1). A4 (was A3). Tan (2017): gone.\\n'
+    + '- Still to fix: 2. A3 (was A2). A6 (was A5).\\n- New problems: 1. A2 (new).\\n\\n## All claims\\n\\n' + rows(8, [2, 3, 6]) + '\\n');
+}
+console.log('Done.');
+`);
+  const out = path.join(dir, 'results');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'eval', 'run.js'), '--case', 'tutoring-word,enrollment-revised', '--cmd',
+    `"${process.execPath}" "${agent}" {prompt}`, '--out', out], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const { checks } = JSON.parse(fs.readFileSync(path.join(out, 'score.json'), 'utf8'));
+  const results = (name) => checks.filter((c) => c.case === name).map((c) => c.result);
+  assert.deepStrictEqual(results('enrollment-revised'), Array(6).fill('pass'), JSON.stringify(checks, null, 1));
+  // Transcription, its report line and Villareal missing; Ramos listed; the Word copy right.
+  assert.deepStrictEqual(results('tutoring-word'), ['fail', 'fail', 'fail', 'fail', 'pass'], JSON.stringify(checks, null, 1));
+  const run1 = path.join(out, 'tutoring-word', 'run-1');
+  assert.ok(fs.existsSync(path.join(run1, 'workspace', 'draft-audit.docx')));
+  assert.ok(!fs.existsSync(path.join(run1, 'workspace', 'draft.docx')), 'only the files the run wrote are kept');
+  assert.match(fs.readFileSync(path.join(run1, 'reply.md'), 'utf8'), /Done/);
+  assert.match(fs.readFileSync(path.join(out, 'score.md'), 'utf8'), /Behavior checks: 7\/11 passed/);
+});
+
+test('eval: the checks read what the agent asked, in its reply or its question tool, and the tools it used', () => {
+  const gold = EVAL.loadGold('ask-web');
+  const run = tmp();
+  fs.mkdirSync(path.join(run, 'workspace', '.audit'), { recursive: true });
+  fs.writeFileSync(path.join(run, 'workspace', '.audit', 'evidence.md'), '# Claim audit evidence\n');
+  fs.writeFileSync(path.join(run, 'reply.md'), 'I gathered the evidence.\n');
+  const tools = [{ name: 'AskUserQuestion', input: { questions: [{ question: '2 of the 4 sources have no file: Navarro (2019) and Lim (2020). Look for them online?' }] } }];
+  fs.writeFileSync(path.join(run, 'tools.json'), JSON.stringify(tools));
+  const results = () => EVAL.runChecks(gold, run).map((c) => c.result);
+  assert.deepStrictEqual(results(), ['pass', 'pass', 'pass', 'pass']);
+  fs.writeFileSync(path.join(run, 'tools.json'), JSON.stringify([...tools, { name: 'WebSearch', input: { query: 'Navarro 2019 peer tutoring' } }]));
+  fs.writeFileSync(path.join(run, 'reply.md'), 'Which chapter should I check?\n');
+  assert.deepStrictEqual(results(), ['pass', 'pass', 'fail', 'fail']);
+  fs.rmSync(path.join(run, 'tools.json'));
+  assert.deepStrictEqual(results()[3], 'not checked', 'an agent with no tool log');
+});
+
 function py(script, args) {
   return spawnSync(PY[0], [...PY.slice(1), script, ...args], { encoding: 'utf8' });
 }

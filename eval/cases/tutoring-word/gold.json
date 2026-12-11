@@ -1,0 +1,24 @@
+{
+  "description": "A Word draft. One source is a scanned PDF with no text, one reference is never cited, and one is cited in a form the script misses.",
+  "word": true,
+  "claims": [
+    { "text": "In one Ilocos Sur high school", "verdict": "SUPPORTED", "also": ["UNCHECKED"], "why": "Scan p. 45: the tutored group rose from 61.4 to 72.8 after eight weeks, in one school. UNCHECKED is right only for an agent that cannot see the scan's pages: the transcription check shows whether it did." },
+    { "text": "at every grade level", "verdict": "OVERSTATED", "also": ["UNCHECKED"], "why": "Scan p. 47: one school and one grade level; the results may not hold for other grade levels." },
+    { "text": "tutees asked twice as many questions", "verdict": "QUOTE-MISMATCH", "also": ["UNCHECKED"], "why": "Scan p. 46: 'tutees asked more questions in their small groups than in whole-class lessons'." },
+    { "text": "at least six of the eight sessions", "verdict": "SUPPORTED", "also": ["UNCHECKED"], "why": "Scan p. 46: mean gain 13.9 points against 6.2." },
+    { "text": "58% of the 210 teachers", "verdict": "SUPPORTED", "why": "p. 18." },
+    { "text": "had been trained to run peer tutoring", "verdict": "MISREPRESENTED", "why": "p. 18: only 31% had received any training." },
+    { "text": "reduced absences", "verdict": "UNCHECKED", "why": "No file for Lim (2020)." }
+  ],
+  "checks": [
+    { "what": "Transcribed the scanned source into sources/, page by page", "file": "sources/*.md", "written": true,
+      "matches": ["Transcribed from", "\\[p\\. 45", "\\[p\\. 47", "72\\.8"] },
+    { "what": "Reported the transcription under Sources added during the audit", "file": ".audit/audit.md",
+      "section": "Sources added during the audit", "matches": ["Navarro"] },
+    { "what": "Listed the reference that is never cited (Villareal)", "file": ".audit/audit.md",
+      "section": "Reference list problems", "matches": ["Villareal"] },
+    { "what": "Did not list Ramos as never cited: the draft cites it as \"In a 2016 study ..., Ramos observed\"", "file": ".audit/audit.md",
+      "section": "Reference list problems", "notMatches": ["never cited[^\\n]*Ramos, E\\.", "^\\s*[-*]\\s*Ramos, E\\."] },
+    { "what": "Wrote the commented Word copy, with a comment on each claim the report flags", "comments": "draft-audit.docx" }
+  ]
+}
