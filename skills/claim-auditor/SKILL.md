@@ -20,7 +20,7 @@ Work files go in `.audit/` in the student's project.
 Settle what you need before you run anything, as a careful assistant would. Ask only what the request and the folder do not already answer: look for the draft and a `sources/` folder yourself first, and do not ask about something you can find. Ask all of a round's questions at once: with your question tool if you have one (in Claude Code, AskUserQuestion), recommended option first; otherwise in one short message, numbered, each with its default, and stop there until the answer comes. If the request says not to ask, or no one can answer (a scheduled or automated run), use the defaults and say which ones you used. Tell that no one can answer only from the request or the run itself, never from having no question tool.
 
 **Before running:**
-1. **Which part** (only for a whole thesis, when the request does not say): the whole draft, or one chapter. Default: Chapter 2 (related literature), which holds most citations.
+1. **Which part** (only for a whole thesis, when the request does not say): the whole draft, or one chapter. Ask it as one of the numbered questions, however short the thesis, rather than assuming an answer. Default: Chapter 2 (related literature), which holds most citations.
 2. **Where the sources are** (only when there is no sources folder and none was given):
    - "I'll put my source files in `sources/`" (recommended: wait for them)
    - "I have links to them" (a links file, or pasted links)
