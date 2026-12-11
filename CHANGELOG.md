@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.2 (2026-12-11)
+
+### Fixed
+
+- **A sentence that cites a work by the author's name and the year was never checked.** "In a 2016 study of three high schools, Ramos observed that the tutors gained confidence" cites Ramos (2016), as APA allows, but it got no claim number: since 0.4.1 the reference was no longer called never cited, yet what the sentence says was not checked against the source, and a Word draft got no comment on it. `claims.py` now makes such a sentence a claim when it names a listed author (as the list writes the name, "Dela Rosa" for "A. Dela Rosa") and gives the year outside a citation, and the evidence says it was cited that way. A co-author named in one of the sentence's citations, a name inside another word ("Long-term"), and two works by the author in that year are not taken for one. A name with no year ("As Ramos observed") is still listed apart, for the agent to read.
+- **A reference never cited got no comment in the Word copy when the report added a note after it.** An eval run's report said "Never cited in the draft: Villareal, C. (2018). ... A review. (the draft is one chapter, so it may be cited elsewhere)", and `annotate.py` looked for the note in the reference list too. It now takes the longest start of the entry that starts a paragraph. It also no longer looks for "None found." (an empty section) as a sentence that may need a citation. The eval's `comments` check now also wants a comment on each reference the report lists as never cited.
+- **Copied wording found in a transcribed source was dropped from the report.** In the eval's scanned source, the draft copies 15 words of a page unquoted. The evidence said so in all three runs, but two of the reports gave the claim `SUPPORTED` with no `COPIED` flag. The skill now says to give the flag whenever the evidence shows copied wording, with any verdict and for a source the agent transcribed too. The eval now expects the flag there.
+- **The agent assumed which part of a whole thesis to check.** Given a whole thesis, it sometimes said "I'll assume you want the whole thesis checked" in place of asking, against the default of Chapter 2. The skill now says to ask it as one of the numbered questions, however short the thesis.
+
+### Changed
+
+- **The eval's ask-first thesis is a whole thesis.** It was 300 words, so the agent fairly audited all of it instead of asking which part. It now has five chapters, front matter and eight references.
+
 ## 0.4.1 (2026-12-11)
 
 ### Added

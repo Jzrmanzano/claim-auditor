@@ -187,18 +187,21 @@ function askedText(runDir) {
   return [fs.existsSync(reply) ? fs.readFileSync(reply, 'utf8') : '', ...asked].join('\n');
 }
 
-// The claim IDs that a Word copy's Claim Auditor comments start with ("A2 · MISREPRESENTED · ...").
+// The claim IDs that a Word copy's Claim Auditor comments start with ("A2 · MISREPRESENTED · ..."),
+// and how many comments say a reference is never cited.
 function commentIds(docx) {
   const xml = runPython(['-c', 'import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\n'
     + "sys.stdout.buffer.write(z.read('word/comments.xml') if 'word/comments.xml' in z.namelist() else b'')", docx],
   `Reading the comments in ${docx}`);
   const ids = [];
+  let neverCited = 0;
   for (const m of xml.matchAll(/<w:comment\b[^>]*w:author="Claim Auditor"[^>]*>([\s\S]*?)<\/w:comment>/g)) {
     const text = [...m[1].matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>/g)].map((t) => t[1]).join('');
     const id = /^(A\d+) · /.exec(text);
     if (id) ids.push(id[1]);
+    else if (/^Never cited/.test(text)) neverCited += 1;
   }
-  return ids;
+  return { ids, neverCited };
 }
 
 // Each check of a case against one run: {what, result: pass, fail or not checked, detail}.
@@ -219,14 +222,19 @@ function runChecks(gold, runDir) {
     if (c.comments) {
       const file = files.find((f) => globRe(c.comments).test(f));
       if (!file) return res(false, `did not write ${c.comments}`);
-      const ids = commentIds(path.join(ws, file));
+      const { ids, neverCited } = commentIds(path.join(ws, file));
       const flagged = Object.entries(parseReport(report))
         .filter(([, rows]) => rows.some((r) => r.verdict !== 'SUPPORTED' || r.flags.length)).map(([id]) => id);
       if (!flagged.length) return res(false, 'the report flags no claim');
       const missing = flagged.filter((id) => !ids.includes(id));
       const extra = ids.filter((id) => !flagged.includes(id));
-      return res(!missing.length && !extra.length, [missing.length && `no comment on ${list(missing)}`,
-        extra.length && `comments on claims the report does not flag: ${list(extra)}`].filter(Boolean).join('; ') || `${ids.length} comments`);
+      // Each reference the report lists as never cited gets a comment on its entry.
+      const unused = (section(report, 'Reference list problems') || '').split('\n').filter((l) => /^\s*[-*]\s+never cited/i.test(l)).length;
+      const short = unused - neverCited;
+      return res(!missing.length && !extra.length && short <= 0, [missing.length && `no comment on ${list(missing)}`,
+        extra.length && `comments on claims the report does not flag: ${list(extra)}`,
+        short > 0 && `no comment on ${short} of the ${unused} references the report lists as never cited`].filter(Boolean).join('; ')
+        || `${ids.length + neverCited} comments`);
     }
     let text;
     if (c.asked) {

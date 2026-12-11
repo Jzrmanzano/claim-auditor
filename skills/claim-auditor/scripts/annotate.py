@@ -261,12 +261,27 @@ class Document:
         return None
 
     def find_paragraph(self, text):
-        """The paragraph that starts with this text, the last one in the file (a reference entry)."""
-        folded = fold(re.sub(r"\.\.\.$|…$", "", text.strip()))[:80]
-        if len(folded) < 8:
-            return None
-        i = self.letters.rfind(folded)
-        return None if i < 0 else self.paras.get(self.atoms[self.owner[i]].para)
+        """The last paragraph that starts with this text (a reference entry). The report may give the
+        entry with a note after it ("... A review. (it may be cited in another chapter)") or with a number
+        Word puts in itself ("[3] "): the longest start of it that starts a paragraph counts, down to
+        the author, the year and a word or two."""
+        words = re.sub(r"\.\.\.$|…$", "", text.strip()).split()
+        for drop in range(2):
+            tried = set()
+            for n in range(len(words), drop, -1):
+                folded = fold(" ".join(words[drop:n]))[:80]
+                if len(folded) < 16:
+                    break
+                if folded in tried:
+                    continue
+                tried.add(folded)
+                i = self.letters.rfind(folded)
+                while i >= 0:
+                    span = self.paras.get(self.atoms[self.owner[i]].para)
+                    if span and span[0] == i:
+                        return span
+                    i = self.letters.rfind(folded, 0, i + len(folded) - 1)
+        return None
 
     def widen(self, span):
         """Character indexes for a span of letters, taking in the full stop, brackets and quotation marks
@@ -388,6 +403,8 @@ def read_report(text):
             continue
         if s and not line[:1].isspace():
             current = None
+        if bullet and re.match(r"(?:none|nothing|n/a|wala)\b", inline(bullet.group(1)), re.I):
+            continue  # "- None found.": an empty section
         if bullet and "need a citation" in section:
             uncited.append(inline(bullet.group(1)))
         elif bullet and "reference list problems" in section:

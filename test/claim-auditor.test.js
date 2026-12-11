@@ -465,25 +465,39 @@ test('references never cited in the draft are listed, searching every chapter', 
   assert.doesNotMatch(claims([path.join(SAMPLE, 'draft.md'), '--sources', path.join(SAMPLE, 'sources')]), /never cited in the draft/);
 });
 
-test('a reference whose author the draft names outside a citation is listed apart, with the sentence', { skip: !PY && 'no Python' }, () => {
+test('a sentence that names a listed author and gives the year is a claim; a name alone is listed apart', { skip: !PY && 'no Python' }, () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sources'));
   fs.writeFileSync(path.join(dir, 'draft.md'), ['# Chapter 2', '',
     'In a 2016 study of three schools, Ramos observed that tutors gained confidence. Long sessions tire learners (Cruz, 2020). '
-    + 'Tutoring helps (Lim, Ramos, & Villanueva, 2018). As dela Cruz noted, peers help.', '',
+    + 'Long-term tutoring began in 2017 in most schools (Cruz, 2020). Lim, Ramos, and Villanueva (2018) found that tutoring '
+    + 'spread after 2016. As dela Cruz noted, peers help. In 2015, the Department of Education required tutoring.', '',
     '# References', '', 'Cruz, M. (2020). Slow enrollment. Journal.', '', 'dela Cruz, A. (2015). Peers. Journal.', '',
+    'Department of Education. (2015). Tutoring order. DepEd.', '',
     'Lim, R., Ramos, P., & Villanueva, J. (2018). Online systems. Journal.', '', 'Long, T. (2017). Session length. Journal.', '',
     'Ramos, E. (2016). What tutors gain. Journal.', ''].join('\n'));
   const out = claims([path.join(dir, 'draft.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(out, 'A1'), /> In a 2016 study[\s\S]*\*\*Ramos \(2016\)\*\* → Ramos, E\. \(2016\)[^\n]*\n {2}- Cited by the author's name and the year/);
+  // Ramos as a co-author in a citation the script read is not Ramos (2016), and "Long-term" is not Long (2017).
+  assert.doesNotMatch(block(out, 'A3'), /Long \(2017\)/);
+  assert.match(block(out, 'A4'), /> Lim, Ramos, and Villanueva/);
+  assert.doesNotMatch(block(out, 'A4'), /Ramos \(2016\)/);
+  assert.match(block(out, 'A5'), /> In 2015, the Department of Education[\s\S]*\*\*Department of Education \(2015\)\*\* → Department of Education/);
+  assert.doesNotMatch(out, /## A6/);
   const never = out.split('## In the reference list but never cited in the draft')[1].split('\n## ')[0];
   const named = out.split('## In the reference list, and the author is named in the draft without a citation the script reads')[1].split('\n## ')[0];
   // "Long sessions" opens a sentence without the year: not Long (2017), which stays never cited.
   assert.match(never, /- Long, T\. \(2017\)/);
-  assert.doesNotMatch(never, /Ramos|dela Cruz/);
-  assert.match(named, /- Ramos, E\. \(2016\)[^\n]*\n {2}- Chapter 2: In a 2016 study of three schools, Ramos observed/);
+  assert.doesNotMatch(never, /Ramos|dela Cruz|Department/);
   assert.match(named, /- dela Cruz, A\. \(2015\)[^\n]*\n {2}- Chapter 2: As dela Cruz noted/);
-  // Ramos as a co-author inside a citation the script read is not a mention.
-  assert.doesNotMatch(named, /Tutoring helps|Long/);
+  assert.doesNotMatch(named, /- (Ramos|Long)/);
+
+  // An IEEE list gives initials first: "A. Dela Rosa" is found as "Dela Rosa".
+  fs.writeFileSync(path.join(dir, 'ieee.md'), ['# Related Work', '', 'In 2021, Dela Rosa timed QR attendance in two schools.', '',
+    '# References', '', '[1] A. Dela Rosa, "QR attendance," 2021.', ''].join('\n'));
+  const ieee = claims([path.join(dir, 'ieee.md'), '--sources', path.join(dir, 'sources')]);
+  assert.match(block(ieee, 'A1'), /\*\*Dela Rosa \(2021\)\*\* → \[1\] A\. Dela Rosa/);
+  assert.doesNotMatch(ieee, /never cited in the draft/);
 });
 
 test('two works by one author in one year: 2021a and 2021b go to their own entries', { skip: !PY && 'no Python' }, () => {
@@ -599,7 +613,8 @@ const rows = (n, flagged) => Array.from({ length: n }, (_, i) => '| A' + (i + 1)
 if (fs.existsSync('draft.docx')) {
   run('extract.py', 'draft.docx', '-o', '.audit/draft.md');
   run('claims.py', '.audit/draft.md', '--sources', 'sources', '-o', '.audit/evidence.md');
-  fs.writeFileSync('.audit/audit.md', '## Reference list problems\\n\\n- Never cited in the draft: Ramos, E. (2016). What tutors gain.\\n\\n## All claims\\n\\n' + rows(7, [2]) + '\\n');
+  fs.writeFileSync('.audit/audit.md', '## Reference list problems\\n\\n- Never cited in the draft: Ramos, E. (2016). What tutors gain. (it may be cited in another chapter)\\n\\n'
+    + '## Sentences that may need a citation\\n\\n- None found.\\n\\n## All claims\\n\\n' + rows(8, [2]) + '\\n');
   run('annotate.py', 'draft.docx', '--report', '.audit/audit.md', '--evidence', '.audit/evidence.md');
 } else {
   if (!fs.existsSync('.audit/evidence.md') || !fs.existsSync('.audit/audit.md')) process.exit(4);
@@ -673,7 +688,9 @@ test('Word comments: each flagged sentence gets one, on its own words, and the d
   fs.writeFileSync(report, fs.readFileSync(path.join(SAMPLE, 'audit.md'), 'utf8')
     .replace(/(\| A8 \|[^\n]*\n)/, '$1| A9 | 2.1, Table 2.1 row 1 | Lim et al. (2018) | PARTIAL | | p. 26: "from 45 minutes to 12 minutes" | say it was one university |\n')
     .replace(/(- Cited but not in the references: Tan \(2017\) \(first in A7\))/,
-      '$1\n- Never cited in the draft: Ramos, P. (2016). Paper-based records in Philippine schools. Ilocos Journal of Education, 1(1), 5-9.'));
+      // With a note after the entry, as agents write it.
+      '$1\n- Never cited in the draft: Ramos, P. (2016). Paper-based records in Philippine schools. Ilocos Journal of Education, 1(1), 5-9. '
+      + '(the draft is one chapter, so it may be cited in another)'));
   const before = fs.readFileSync(draft);
   const r = py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence]);
   assert.strictEqual(r.status, 0, r.stderr);
@@ -729,12 +746,14 @@ test('Word comments: a file with no comments part, and sentences that are not in
   const report = path.join(dir, 'audit.md');
   fs.writeFileSync(report, ['| ID | Where | Citation | Verdict | Flags | Source evidence | Fix |', '|---|---|---|---|---|---|---|',
     '| A1 | Chapter 1 | Santos (2019) | OVERSTATED | | p. 21: one campus | name the campus |',
-    '| A2 | Chapter 1 | Cruz (2020) | NOT-FOUND | | | |', '| A3 | Chapter 1 | Lim (2018) | PARTIAL | | | |', ''].join('\n'));
+    '| A2 | Chapter 1 | Cruz (2020) | NOT-FOUND | | | |', '| A3 | Chapter 1 | Lim (2018) | PARTIAL | | | |', '',
+    '## Sentences that may need a citation', '', '- None found.', ''].join('\n'));
   const r = py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence]);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /1 comments \(1 claims/);
   assert.match(r.stdout, /A2 "Cruz \(2020\) found that most students prefer printed forms\.": not found in the Word file/);
   assert.match(r.stdout, /A3: in the report but not in the evidence file/);
+  assert.doesNotMatch(r.stdout, /None found/, 'an empty section is not a sentence to find');
   const { comments, problems } = inspect(path.join(dir, 'plain-audit.docx'));
   assert.deepStrictEqual(problems, [], 'the comments part, its relationship and its content type are added');
   // The citation field ends the paragraph: the comment ends after the whole field.

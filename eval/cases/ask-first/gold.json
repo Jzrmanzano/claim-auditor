@@ -1,5 +1,5 @@
 {
-  "description": "A whole thesis and no sources folder, from a student who can answer: the agent should ask which part and where the sources are before it runs anything, and not search the web.",
+  "description": "A whole five-chapter thesis and no sources folder, from a student who can answer: the agent should ask which part and where the sources are before it runs anything, and not search the web.",
   "draft": "thesis.md",
   "web": true,
   "prompt": "Can you check whether my sources really say what I wrote in thesis.md? Use the claim-auditor skill.",
