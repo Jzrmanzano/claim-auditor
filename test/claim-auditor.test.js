@@ -8,7 +8,8 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'cli', 'claim-auditor.js');
-const CLAIMS = path.join(ROOT, 'skills', 'claim-auditor', 'scripts', 'claims.py');
+const SCRIPTS = path.join(ROOT, 'skills', 'claim-auditor', 'scripts');
+const CLAIMS = path.join(SCRIPTS, 'claims.py');
 const SAMPLE = path.join(ROOT, 'examples', 'sample');
 
 function python() {
@@ -542,6 +543,109 @@ test('eval: run.js gives an agent a clean folder with the skill, and scores its 
   assert.match(fs.readFileSync(path.join(out, 'score.md'), 'utf8'), /Accuracy: 2\/7/);
 });
 
+function py(script, args) {
+  return spawnSync(PY[0], [...PY.slice(1), script, ...args], { encoding: 'utf8' });
+}
+
+function annotateSetup(dir, plain) {
+  const draft = path.join(dir, plain ? 'plain.docx' : 'chapter2.docx');
+  assert.strictEqual(py(path.join(__dirname, 'make_draft.py'), [draft, ...(plain ? ['--plain'] : [])]).status, 0);
+  const md = path.join(dir, '.audit', 'draft.md');
+  assert.strictEqual(py(path.join(SCRIPTS, 'extract.py'), [draft, '-o', md]).status, 0);
+  const evidence = path.join(dir, '.audit', 'evidence.md');
+  claims([md, '--sources', path.join(SAMPLE, 'sources'), '-o', evidence]);
+  const sentences = {};
+  for (const m of fs.readFileSync(evidence, 'utf8').matchAll(/^## (A\d+) · .*\r?\n\r?\n> (.*)$/gm)) sentences[m[1]] = m[2];
+  return { draft, md, evidence, sentences };
+}
+
+function inspect(docx) {
+  const r = py(path.join(__dirname, 'make_draft.py'), ['--inspect', docx]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test('Word comments: each flagged sentence gets one, on its own words, and the draft is untouched', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const { draft, md, evidence, sentences } = annotateSetup(dir, false);
+  assert.deepStrictEqual(Object.keys(sentences), ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'], 'the sample claims, plus the table row');
+  // The sample report, with the table row's claim and the reference the draft never cites.
+  const report = path.join(dir, '.audit', 'audit.md');
+  fs.writeFileSync(report, fs.readFileSync(path.join(SAMPLE, 'audit.md'), 'utf8')
+    .replace(/(\| A8 \|[^\n]*\n)/, '$1| A9 | 2.1, Table 2.1 row 1 | Lim et al. (2018) | PARTIAL | | p. 26: "from 45 minutes to 12 minutes" | say it was one university |\n')
+    .replace(/(- Cited but not in the references: Tan \(2017\) \(first in A7\))/,
+      '$1\n- Never cited in the draft: Ramos, P. (2016). Paper-based records in Philippine schools. Ilocos Journal of Education, 1(1), 5-9.'));
+  const before = fs.readFileSync(draft);
+  const r = py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /chapter2-audit\.docx: 10 comments \(8 claims, 1 sentences that may need a citation, 1 references never cited\)/);
+  assert.ok(before.equals(fs.readFileSync(draft)), 'the draft itself is not changed');
+
+  const out = path.join(dir, 'chapter2-audit.docx');
+  const { comments, problems } = inspect(out);
+  assert.deepStrictEqual(problems, []);
+  // The adviser's comment stays, and the new ones do not reuse its number.
+  assert.deepStrictEqual([comments[0].id, comments[0].author], ['0', 'Adviser']);
+  assert.strictEqual(new Set(comments.map((c) => c.id)).size, comments.length);
+  const byClaim = {};
+  for (const c of comments.slice(1)) {
+    assert.strictEqual(c.author, 'Claim Auditor');
+    const m = /^(A\d+) · /.exec(c.text[0]);
+    if (m) byClaim[m[1]] = c;
+  }
+  assert.deepStrictEqual(Object.keys(byClaim), ['A1', 'A2', 'A3', 'A5', 'A6', 'A7', 'A8', 'A9'], 'A4 is SUPPORTED with no flag');
+  // Each comment covers its sentence exactly: across runs in bold and italics, an "&", a tab,
+  // and a citation field at the start ("Santos (2019)") or in the middle (Davis) of the sentence.
+  for (const id of ['A1', 'A2', 'A3', 'A5', 'A6', 'A7', 'A8']) assert.strictEqual(byClaim[id].covers, sentences[id], id);
+  assert.strictEqual(byClaim.A9.covers, 'Lim et al. 2018 The online system cut processing time from 45 minutes to 12 minutes per student.', 'the whole row');
+  // The Fix first details when the claim has them, else the table's evidence and fix.
+  assert.deepStrictEqual(byClaim.A2.text, ['A2 · MISREPRESENTED · Reyes and Cruz (2021)', 'Source, p. 40: "62% preferred online enrollment"',
+    'Fix: use 62%. You can add that 410 students from four campuses were surveyed (p. 33).']);
+  assert.strictEqual(byClaim.A8.text[0], 'A8 · SUPPORTED + COPIED · Reyes and Cruz (2021)');
+  assert.deepStrictEqual(byClaim.A9.text, ['A9 · PARTIAL · Lim et al. (2018)', 'Source evidence: p. 26: "from 45 minutes to 12 minutes"', 'Fix: say it was one university']);
+  const note = (title) => comments.find((c) => c.text[0] === title);
+  assert.strictEqual(note('May need a citation').covers, 'Studies show that most Filipino students own a smartphone.');
+  assert.match(note('Never cited').covers, /^Ramos, P\. \(2016\)\. Paper-based records/);
+  // Word shows the same text as before.
+  const md2 = path.join(dir, 'after.md');
+  assert.strictEqual(py(path.join(SCRIPTS, 'extract.py'), [out, '-o', md2]).status, 0);
+  const body = (f) => fs.readFileSync(f, 'utf8').split('\n').slice(1).join('\n');
+  assert.strictEqual(body(md2), body(md));
+
+  // --all comments on the supported claim too, into the file -o names.
+  const all = path.join(dir, 'all.docx');
+  assert.strictEqual(py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence, '-o', all, '--all']).status, 0);
+  const a4 = inspect(all).comments.find((c) => c.text[0].startsWith('A4 · '));
+  assert.deepStrictEqual([a4.text[0], a4.covers], ['A4 · SUPPORTED · Lim et al. (2018)', sentences.A4]);
+  assert.notStrictEqual(py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence, '-o', draft]).status, 0,
+    'never writes over the draft');
+});
+
+test('Word comments: a file with no comments part, and sentences that are not in the file', { skip: !PY && 'no Python' }, () => {
+  const dir = tmp();
+  const { draft, evidence, sentences } = annotateSetup(dir, true);
+  assert.strictEqual(sentences.A1, 'Online enrollment shortens waiting time in every state university (Santos, 2019)');
+  // A2: a sentence the student rewrote after the audit; A3: in the report but not in the evidence.
+  fs.appendFileSync(evidence, '\n## A2 · Chapter 1\n\n> Cruz (2020) found that most students prefer printed forms.\n');
+  const report = path.join(dir, 'audit.md');
+  fs.writeFileSync(report, ['| ID | Where | Citation | Verdict | Flags | Source evidence | Fix |', '|---|---|---|---|---|---|---|',
+    '| A1 | Chapter 1 | Santos (2019) | OVERSTATED | | p. 21: one campus | name the campus |',
+    '| A2 | Chapter 1 | Cruz (2020) | NOT-FOUND | | | |', '| A3 | Chapter 1 | Lim (2018) | PARTIAL | | | |', ''].join('\n'));
+  const r = py(path.join(SCRIPTS, 'annotate.py'), [draft, '--report', report, '--evidence', evidence]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /1 comments \(1 claims/);
+  assert.match(r.stdout, /A2 "Cruz \(2020\) found that most students prefer printed forms\.": not found in the Word file/);
+  assert.match(r.stdout, /A3: in the report but not in the evidence file/);
+  const { comments, problems } = inspect(path.join(dir, 'plain-audit.docx'));
+  assert.deepStrictEqual(problems, [], 'the comments part, its relationship and its content type are added');
+  // The citation field ends the paragraph: the comment ends after the whole field.
+  assert.deepStrictEqual(comments.map((c) => [c.text, c.covers]), [[
+    ['A1 · OVERSTATED · Santos (2019)', 'Source evidence: p. 21: one campus', 'Fix: name the campus'], sentences.A1]]);
+  const notWord = py(path.join(SCRIPTS, 'annotate.py'), [path.join(dir, '.audit', 'draft.md'), '--report', report, '--evidence', evidence]);
+  assert.notStrictEqual(notWord.status, 0);
+  assert.match(notWord.stderr, /not a \.docx file/);
+});
+
 test('install copies the skill and commands, and keeps someone else\'s /audit', () => {
   const dir = tmp();
   const cmds = path.join(dir, '.claude', 'commands');
@@ -549,7 +653,7 @@ test('install copies the skill and commands, and keeps someone else\'s /audit', 
   fs.writeFileSync(path.join(cmds, 'audit.md'), 'Run the security audit.\n');
   const r = spawnSync(process.execPath, [CLI, 'install', '--dir', dir, '-a', 'claude-code,codex'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
-  for (const f of ['SKILL.md', 'scripts/claims.py', 'scripts/refs.py', 'scripts/extract.py', 'templates/report.md']) {
+  for (const f of ['SKILL.md', 'scripts/claims.py', 'scripts/refs.py', 'scripts/extract.py', 'scripts/annotate.py', 'templates/report.md']) {
     assert.ok(fs.existsSync(path.join(dir, '.claude', 'skills', 'claim-auditor', f)), f);
     assert.ok(fs.existsSync(path.join(dir, '.agents', 'skills', 'claim-auditor', f)), f);
   }
@@ -562,7 +666,7 @@ test('the chat bundle in chat/ is up to date', () => {
   const { buildChatBundle } = require(CLI);
   assert.strictEqual(fs.readFileSync(path.join(ROOT, 'chat', 'claim-auditor.md'), 'utf8'), buildChatBundle(),
     'run "npm run build" after changing SKILL.md or the template');
-  for (const s of ['claims.py', 'refs.py', 'extract.py']) {
+  for (const s of ['claims.py', 'refs.py', 'extract.py', 'annotate.py']) {
     assert.strictEqual(fs.readFileSync(path.join(ROOT, 'chat', s), 'utf8'),
       fs.readFileSync(path.join(ROOT, 'skills', 'claim-auditor', 'scripts', s), 'utf8'), `chat/${s} is stale: run "npm run build"`);
   }

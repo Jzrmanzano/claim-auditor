@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-11)
+
+### Added
+
+- **Comments in the student's Word file.** For a `.docx` draft, the new `annotate.py` writes a copy next to it (`chapter2-audit.docx`, or `chapter2-audit-2.docx` in a re-audit) with a Word comment on each flagged sentence: the claim ID, the verdict and flags, the citation, the source evidence with its page, and the fix. Sentences that may need a citation, and references never cited, get one too. The draft is not changed, and the copy keeps its text, formatting, tracked changes and the comments already in it, such as an adviser's. A comment goes around a citation field or content control (Zotero, EndNote, Mendeley), never inside it, so refreshing the citations keeps it. A sentence it cannot find (in a footnote or a text box, or edited after the audit) is listed instead, and the agent names it. Checked in Word: the copy opens without a repair prompt, and comments can be answered, resolved and saved.
+
 ## 0.3.3 (2026-12-10)
 
 ### Fixed

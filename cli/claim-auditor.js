@@ -15,7 +15,7 @@ const SKILL = 'claim-auditor';
 const SKILL_DIR = path.join(ROOT, 'skills', SKILL);
 const COMMANDS_DIR = path.join(ROOT, 'commands');
 const CHAT_DIR = path.join(ROOT, 'chat');
-const SCRIPTS = ['claims.py', 'refs.py', 'extract.py'];
+const SCRIPTS = ['claims.py', 'refs.py', 'extract.py', 'annotate.py'];
 const SKIP = new Set(['__pycache__', '.DS_Store']);
 
 // Paths follow the vercel-labs/skills agent table. For any agent not listed: npx skills add Jzrmanzano/claim-auditor
@@ -169,13 +169,13 @@ function buildChatBundle() {
     '<!-- Generated from skills/claim-auditor/SKILL.md by `npx claim-auditor chat`. Do not edit by hand. -->', '',
     'Use this file in ChatGPT, Gemini, Claude.ai or any chat app that cannot load SKILL.md folders: add it to a',
     'Project (or a Gemini skill, on its own: Gemini will not use a skill that contains `.py` files). Attach',
-    '`claims.py`, `refs.py` and `extract.py` in the chat where you audit, with the draft and the sources.', '',
+    '`claims.py`, `refs.py`, `extract.py` and `annotate.py` in the chat where you audit, with the draft and the sources.', '',
     '## Chat apps', '',
     'There is no project folder: wherever the instructions say `.audit/<file>`, give the user that file to download',
-    '(or one code block if you cannot create files). `<this skill\'s folder>/scripts/<name>.py` means the attached',
-    '`<name>.py`; keep `claims.py` and `refs.py` in the same folder when you run them. Put the attached sources in one',
-    'folder first (unzip a .zip). `templates/report.md` means the appendix at the end of this file. Without a Python',
-    'tool, follow the "Without Python" steps.', '',
+    '(or one code block if you cannot create files), and give the commented Word copy as a download too.',
+    '`<this skill\'s folder>/scripts/<name>.py` means the attached `<name>.py`; keep `claims.py` and `refs.py` in the',
+    'same folder when you run them. Put the attached sources in one folder first (unzip a .zip). `templates/report.md`',
+    'means the appendix at the end of this file. Without a Python tool, follow the "Without Python" steps.', '',
     `> **When to use:** ${description}`, '',
     demoteHeadings(body.trim()), '', '---', '', '## Appendix: templates', '', '### templates/report.md', '',
     '````markdown', readText(path.join(SKILL_DIR, 'templates', 'report.md')).trim(), '````'];
@@ -191,7 +191,8 @@ function chat(opts) {
   console.log(`Chat bundle written to ${outDir}`);
   console.log('  INSTRUCTIONS.md   paste into the Project (or Gemini skill) instructions');
   console.log('  claim-auditor.md  add to the Project files (or the Gemini skill)');
-  console.log('  claims.py, refs.py, extract.py  attach in the chat where you audit (word-for-word checks with page numbers)');
+  console.log('  claims.py, refs.py, extract.py, annotate.py  attach in the chat where you audit (word-for-word checks with');
+  console.log('                    page numbers, and the report as comments in a copy of a Word draft)');
 }
 
 // ---- info ----

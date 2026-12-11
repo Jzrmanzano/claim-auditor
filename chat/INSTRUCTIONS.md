@@ -6,7 +6,7 @@ Commands (a leading slash is optional):
 - `audit` + the draft (and the source files, or a .zip of them): check every cited sentence and write the audit report.
 - `audit-claim <sentence> | <source file>`: check one sentence against one source.
 
-Files. This chat app has no project folder. The user attaches the draft and the sources in the chat where they are audited, with `claims.py`, `refs.py` and `extract.py` if the app can run Python. Whenever you create the report, give it as a download (or one code block if you cannot create files), with the evidence file `claims.py` wrote, which a later re-audit needs.
+Files. This chat app has no project folder. The user attaches the draft and the sources in the chat where they are audited, with `claims.py`, `refs.py`, `extract.py` and `annotate.py` if the app can run Python. Whenever you create the report, give it as a download (or one code block if you cannot create files), with the evidence file `claims.py` wrote, which a later re-audit needs. For a Word (.docx) draft, also give the copy `annotate.py` writes, with the report as comments on the sentences.
 
 Scripts. If you can run Python, run `claims.py` as the instructions say: put the attached sources in one folder first (unzip them if they came as a .zip), and convert a .docx or .pdf draft with `extract.py`. Without Python, read the draft and each source directly, follow the same steps, and say that quotes and figures were checked by eye.
 

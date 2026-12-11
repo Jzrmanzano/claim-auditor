@@ -34,6 +34,7 @@ Claim Auditor opens the source first.
 | ✂️ **Flags copied wording** | A long run of the source's words without quotation marks is flagged even when it is cited. |
 | 🇵🇭 **Built for local theses** | Handles "as cited in" and "na sinipi sa", "at iba pa", DepEd, CHED and DOH abbreviations, local journals and theses, and drafts in English, Filipino or Taglish. |
 | 🧾 **Tells you what it could not check** | A source with no file is listed as `UNCHECKED`, never guessed from memory. |
+| 💬 **Feedback inside your Word file** | For a `.docx` draft, it writes a copy with a comment on each flagged sentence: the verdict, the source page and the fix. Your draft is not changed. |
 
 ## See it in action
 
@@ -48,7 +49,9 @@ Claim Auditor opens the source first.
 | "students who lived far from campus were the most likely..." | `SUPPORTED` + `COPIED` | p. 40: the same 18 words, no quotation marks |
 | "...(DepEd, 2022)" | `UNCHECKED` | DepEd Order No. 3 is cited, but there is no file for it |
 
-The full report is in [`examples/sample/audit.md`](examples/sample/audit.md).
+The full report is in [`examples/sample/audit.md`](examples/sample/audit.md). For a Word draft, the same feedback also arrives as comments in a copy of it:
+
+<img src="assets/word-comments.png" alt="The sample chapter in Word, with a Claim Auditor comment beside each flagged sentence" width="720">
 
 ## Quick start
 
@@ -86,7 +89,7 @@ Or with the skills CLI: `npx skills add Jzrmanzano/claim-auditor`.
 ### ChatGPT, Gemini or Claude.ai
 
 1. Create a Project. Paste [`chat/INSTRUCTIONS.md`](chat/INSTRUCTIONS.md) into its instructions and add [`chat/claim-auditor.md`](chat/claim-auditor.md) to its files.
-2. In a chat, attach your draft, your sources (or a .zip of them), and `claims.py`, `refs.py` and `extract.py` from [`chat/`](chat), then type `audit`.
+2. In a chat, attach your draft, your sources (or a .zip of them), and `claims.py`, `refs.py`, `extract.py` and `annotate.py` from [`chat/`](chat), then type `audit`.
 
 ## Before you start
 
@@ -129,7 +132,7 @@ If you say yes, it searches only each reference's title, authors and year, never
 
 | Command | What it does |
 |---|---|
-| `/audit <draft> [sources folder] [links file]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, references the draft never cites, and sentences that may need a citation. |
+| `/audit <draft> [sources folder] [links file]` | Checks every cited sentence and writes `.audit/audit.md`: counts by verdict, a **Fix first** list, every claim with its evidence, the sources still missing, references the draft never cites, and sentences that may need a citation. For a Word draft, it also writes `chapter2-audit.docx` next to it, with the same feedback as comments. |
 | `/audit-claim <sentence> \| <source file>` | Checks one sentence against one source. |
 
 Plain requests work too: *"check if my sources say what I wrote in Chapter 2"*.
@@ -139,6 +142,7 @@ Plain requests work too: *"check if my sources say what I wrote in Chapter 2"*.
 1. **`extract.py`** converts a Word or PDF draft to Markdown that keeps the section numbers and printed page numbers.
 2. **`claims.py`** finds every cited sentence (APA and other author-date styles, or numbered `[1]`), resolves each citation to its reference entry and to a file in your sources folder, checks quotes, figures and copied wording word for word (and quotes and figures against the page you cite), lists references the draft never cites, and pulls the closest passages with page numbers into `.audit/evidence.md`.
 3. **The agent** judges each sentence against its evidence, searches the source before calling anything `NOT-FOUND`, and writes the report.
+4. **`annotate.py`** puts the report into a copy of a Word draft, as a comment on each flagged sentence.
 
 The script does the matching. The agent only reads the evidence, so a long chapter fits in one session.
 
@@ -168,6 +172,8 @@ Flags: `SECONDARY` for "as cited in" (or "na sinipi sa") citations, `WRONG-YEAR`
 **My draft is in Filipino and my sources are in English.** That works. A word list of common thesis terms (magulang, pagbasa, mag-aaral, ...) matches a Filipino sentence to the right passage of an English source, and the reverse. The agent judges the meaning, not the words, and searches the source in its own language before calling anything `NOT-FOUND`.
 
 **Does it rewrite my thesis?** No. It tells you what to change. If you ask, it suggests a sentence built only from the source.
+
+**Does it change my Word file?** No. The comments go in a copy, `chapter2-audit.docx`, next to your draft. Its text, formatting, tracked changes and your adviser's comments stay as they are, and a comment never sits inside a Zotero, EndNote or Mendeley citation, so refreshing your citations keeps it. Writing in Google Docs? Download it as `.docx`, audit that, and open the commented copy in Google Docs. A sentence in a footnote or a text box gets no comment: the agent names it, and it is in the report.
 
 **Does it check APA formatting?** No. It checks whether your sentences match your sources, whether every citation is in the reference list, and whether every reference is cited.
 

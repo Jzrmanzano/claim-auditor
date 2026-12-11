@@ -4,17 +4,17 @@
 
 Use this file in ChatGPT, Gemini, Claude.ai or any chat app that cannot load SKILL.md folders: add it to a
 Project (or a Gemini skill, on its own: Gemini will not use a skill that contains `.py` files). Attach
-`claims.py`, `refs.py` and `extract.py` in the chat where you audit, with the draft and the sources.
+`claims.py`, `refs.py`, `extract.py` and `annotate.py` in the chat where you audit, with the draft and the sources.
 
 ## Chat apps
 
 There is no project folder: wherever the instructions say `.audit/<file>`, give the user that file to download
-(or one code block if you cannot create files). `<this skill's folder>/scripts/<name>.py` means the attached
-`<name>.py`; keep `claims.py` and `refs.py` in the same folder when you run them. Put the attached sources in one
-folder first (unzip a .zip). `templates/report.md` means the appendix at the end of this file. Without a Python
-tool, follow the "Without Python" steps.
+(or one code block if you cannot create files), and give the commented Word copy as a download too.
+`<this skill's folder>/scripts/<name>.py` means the attached `<name>.py`; keep `claims.py` and `refs.py` in the
+same folder when you run them. Put the attached sources in one folder first (unzip a .zip). `templates/report.md`
+means the appendix at the end of this file. Without a Python tool, follow the "Without Python" steps.
 
-> **When to use:** Claim Auditor checks whether cited sources actually say what a thesis, capstone, research paper or literature review says they say. Use this whenever the user wants their citations, references, related literature (RRL) or factual claims checked against the sources, asks "does my source really say this?", wants to catch misquotes, wrong figures, overstated findings or copied wording before an adviser or panel does, or runs /audit or /audit-claim. Works from a folder of the student's own source files (PDF, Word, text, saved web pages), and asks before it looks up cited sources they have no file for; no Zotero or API key. Not for formatting references (APA style), grammar, or finding new sources.
+> **When to use:** Claim Auditor checks whether cited sources actually say what a thesis, capstone, research paper or literature review says they say. Use this whenever the user wants their citations, references, related literature (RRL) or factual claims checked against the sources, asks "does my source really say this?", wants to catch misquotes, wrong figures, overstated findings or copied wording before an adviser or panel does, or runs /audit or /audit-claim. Puts the feedback as comments in a copy of a Word draft. Works from a folder of the student's own source files (PDF, Word, text, saved web pages), and asks before it looks up cited sources they have no file for; no Zotero or API key. Not for formatting references (APA style), grammar, or finding new sources.
 
 ## Claim Auditor
 
@@ -66,15 +66,22 @@ Never search the web for sources before the student says yes. If a student asked
    - The evidence lists each cited source with no file, with its link when there is one. If there are any, ask question 3 now.
    - A scanned PDF, with no text for the script to read, is listed under "Source files that could not be read". If you can see a PDF's pages (in Claude Code, Read shows them), transcribe it: see **Scanned sources** below. If you cannot, its claims are `UNCHECKED`: tell the student to find a copy with text, or run OCR on it.
    - **Auditing again after revisions**: keep the earlier files and number the new ones (`evidence-2.md`, `audit-2.md`, then `-3`), and add `--previous` with the last round's evidence file (`--previous .audit/evidence.md`). Each claim then says which claim it was: the same sentence, revised (with the old wording), or new; claims gone from the draft are listed at the top.
-   - Without Python (all three commands failed): read the draft and each source yourself and follow the same steps. Say at the top of the report and in your reply that quotes and figures were checked by eye and copied wording was not checked, and that installing Python 3 gives the full check.
+   - Without Python (all three commands failed): read the draft and each source yourself and follow the same steps. Say at the top of the report and in your reply that quotes and figures were checked by eye and copied wording was not checked, and that installing Python 3 gives the full check and the comments in a copy of the Word draft.
 3. **Get the sources from the web**, only if the student said yes to question 3: see **Sources from the web** below. Transcribe scanned sources: see **Scanned sources**. Then run step 2 again so the new files are matched.
 4. **Judge every claim** in the evidence file, one sentence against one source at a time, using the verdicts below. The passages are the closest by word overlap, not always the right ones: before you give `NOT-FOUND` or `MISREPRESENTED`, search the converted source in `.audit/sources/` for the claim's key terms and figures (Grep, not a full read). Judge from the source text only.
    - When the evidence says the sentence and the source are in different languages (a Filipino draft citing an English paper), the passages are found through a short Filipino-English word list and can still miss: search the source for the key terms in the source's language, and for the figures, before you judge.
    - When it lists pages of the source with no text, the claim may be on one of them: look at those pages in the PDF before you give `NOT-FOUND`.
    - **References never cited**: before you report one, search the whole draft for the author's surname (Grep, not a full read), since the script can miss an unusual citation form. If the draft is one chapter, say they may be cited in another chapter.
    - In a re-audit, a claim with the same sentence that cites the same source file as before keeps its earlier verdict: copy it from the previous report and mark it carried over. Judge revised and new claims, and any claim whose source file is new or changed.
-5. **Write the report** to `.audit/audit.md` (in a re-audit, `audit-2.md`) from `templates/report.md` (in this skill's folder). In a re-audit, fill in **Since the last audit** from the previous report and the evidence's **Previous audit** lines: fixed (flagged before, now `SUPPORTED`, or gone from the draft), still to fix, and new problems, with both IDs ("A4, was A3").
-6. **Reply** with the counts by verdict, then the **Fix first** list (at most 10), each with the claim ID, the locator, the verdict, a short piece of source evidence with its page, and what to change. Point to the report for the rest.
+5. **Write the report** to `.audit/audit.md` (in a re-audit, `audit-2.md`) from `templates/report.md` (in this skill's folder). Keep the template's headings and the columns of **All claims**, in English, even when you write the rest in Filipino: step 6 reads them. In a re-audit, fill in **Since the last audit** from the previous report and the evidence's **Previous audit** lines: fixed (flagged before, now `SUPPORTED`, or gone from the draft), still to fix, and new problems, with both IDs ("A4, was A3").
+6. **Comment the Word draft**, if the draft is a `.docx`: put the report into a copy of it as Word comments, so the student sees each problem on its sentence. Give the report and the evidence file of this audit:
+   ```
+   python3 <this skill's folder>/scripts/annotate.py draft.docx --report .audit/audit.md --evidence .audit/evidence.md
+   ```
+   - It comments on each claim that is not `SUPPORTED` or has a flag (verdict, citation, source evidence with its page, and fix, from **Fix first** when the claim is there, else from **All claims**), on each sentence that may need a citation, and on each reference never cited. It writes `draft-audit.docx` next to the draft (with `audit-2.md`, `draft-audit-2.docx`) and never changes the draft.
+   - It lists any sentence it could not find in the Word file (one in a footnote or a text box, or edited after the audit): name those in your reply.
+   - A `.pdf` or `.md` draft gets no comments; the report is the whole output.
+7. **Reply** with the counts by verdict, then the **Fix first** list (at most 10), each with the claim ID, the locator, the verdict, a short piece of source evidence with its page, and what to change. Point to the report, and to the commented Word copy if there is one, for the rest.
 
 ### Sources from the web
 For each source with no file that the student agreed to look for:
