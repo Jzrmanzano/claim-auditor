@@ -10,7 +10,8 @@ Usage: python3 claims.py <draft> --sources <folder> [-o .audit/evidence.md]
 .pdf draft with extract.py first. <folder> holds the cited sources as .pdf, .docx, .pptx, .md,
 .txt or .html files, named anything (a name with the author and year matches fastest).
 
-For each sentence with a citation, and each table row with one (a synthesis matrix), it writes:
+For each sentence with a citation, and each table row with one (a synthesis matrix), it writes
+(a sentence that names a listed author and gives the year, "In a 2016 study, Ramos found", counts):
   - the citation, the reference entry it resolves to, and the source file it matched
   - direct quotes: found word for word in the source (with the page, across page breaks and around
     an ellipsis or [brackets]), or the closest match
@@ -571,6 +572,7 @@ class Claim:
         self.language = language(CITATION_TEXT.sub(" ", sentence))
         self.page_refs = page_refs(sentence)
         self.candidates = []  # every reference entry a citation in it may mean
+        self.named = set()  # the labels of works it cites by name and year alone: "In 2016, Ramos found"
 
     def cited_page(self, quote=None):
         """The page reference for a quote: the nearest one after it (APA puts the page after the
@@ -603,11 +605,62 @@ def page_refs(text):
     return out
 
 
+def plain(text):
+    """Without accents, keeping case: "García" -> "Garcia"."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def name_pattern(entry):
+    """The first author's name as a sentence writes it: "Ramos", "dela Cruz" (or "Dela Cruz" at the
+    start of a sentence), "Cruz-Santos", "Department of Education", "Dela Rosa" for "A. Dela Rosa"
+    in an IEEE list. In case, so "Long sessions" is not Long (2017). None for a name too short to look for."""
+    words = re.findall(r"[^\W\d_]+", plain(INITIAL.sub(" ", refs.clean_author(entry.authors))))
+    if not words or len("".join(words)) < 2:
+        return None
+    first = words[0]
+    head = "[%s%s]%s" % (first[0].upper(), first[0], re.escape(first[1:])) if first[0].islower() else re.escape(first)
+    return re.compile(r"(?<![^\W\d_])" + r"[\s-]+".join([head] + [re.escape(w) for w in words[1:]])
+                      + r"(?![^\W\d_]|-[^\W\d_])")
+
+
+def by_name(entries):
+    """(entry, name pattern, name key, year) for each entry whose name can be looked for."""
+    out = []
+    for e in entries:
+        pattern = name_pattern(e)
+        if pattern:
+            out.append((e, pattern, refs.name_key(refs.clean_author(e.authors)), refs.base_year(e.year) if e.year else None))
+    return out
+
+
+BARE_YEAR = re.compile(r"(?<![\w.,])(?:1[5-9]|20)\d\d(?![\w]|[.,]\d)")
+
+
+def named_works(sentence, works, cited):
+    """The works a sentence cites by giving the author's name and the year outside a citation the
+    script reads, as APA allows: "In a 2016 study of three schools, Ramos found". [(label, entry)].
+    A name in one of the sentence's citations ("(Lim, Ramos, & Villanueva, 2018)") is not looked for,
+    and two works by the author in that year are left out: which one is meant is unclear."""
+    text = plain(CITATION_TEXT.sub(" ", sentence))
+    years = set(BARE_YEAR.findall(text))
+    if not years:
+        return []
+    keys = set().union(*(e.keys for e in cited))
+    hits = {}
+    for e, pattern, key, year in works:
+        if year in years and key not in keys:
+            m = pattern.search(text)
+            if m:
+                hits.setdefault((key, year), (m.group(0), []))[1].append(e)
+    return [("%s (%s)" % (name, year), found[0]) for (_, year), (name, found) in hits.items() if len(found) == 1]
+
+
 def find_claims(body_lines, entries, numbered):
     chunks = draft_chunks(body_lines)
     _, aliases = refs.author_date_citations([(loc, text) for loc, text, _ in chunks])
     by_number = {e.number: e for e in entries if e.number is not None}
     first_authors = [(refs.name_key(refs.clean_author(e.authors)), e) for e in entries]
+    works = by_name(entries)
     claims, uncited = [], []
     for loc, text, row in chunks:
         for sentence in [text] if row else split_sentences(text):
@@ -646,10 +699,14 @@ def find_claims(body_lines, entries, numbered):
                             same = other if len(other) == 1 else []  # several: which one is unclear
                     candidates += same
                     labels.append((display, same[0] if len(same) == 1 else (same or [None])[0], differs))
+            named = named_works(sentence, works, candidates)
+            labels += [(label, e, None) for label, e in named]
+            candidates += [e for _, e in named]
             if labels:
                 claim = Claim("A%d" % (len(claims) + 1), loc, sentence)
                 claim.cites = labels
                 claim.candidates = candidates
+                claim.named = {label for label, _ in named}
                 claims.append(claim)
             elif NEEDS_CITATION.search(sentence):
                 uncited.append((loc, sentence))
@@ -1214,27 +1271,12 @@ def never_cited(entries, claims):
     return [e for e in entries if id(e) not in cited]
 
 
-def plain(text):
-    """Without accents, keeping case: "García" -> "Garcia"."""
-    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
-
-
 def named_in_draft(unused, body_lines, claims):
     """Of the references never cited, those whose first author the draft names outside every citation
-    the script reads, as in "In a 2016 study of three schools, Ramos found": [(entry, [(loc, sentence)])].
-    Only a reader can tell whether such a sentence cites the work. The name must match in case, and at
-    the start of a sentence the year must be there too, so "Long sessions tire learners" is not taken
-    for Long (2017)."""
-    names = []
-    for e in unused:
-        words = re.findall(r"[^\W\d_]+", plain(refs.clean_author(e.authors)))
-        if not words or len("".join(words)) < 2:
-            continue
-        first = words[0]
-        # "dela Cruz" in the list is "Dela Cruz" at the start of a sentence.
-        head = "[%s%s]%s" % (first[0].upper(), first[0], re.escape(first[1:])) if first[0].islower() else re.escape(first)
-        pattern = re.compile(r"(?<![^\W\d_])" + r"\s+".join([head] + [re.escape(w) for w in words[1:]]) + r"(?![^\W\d_])")
-        names.append((e, pattern, refs.name_key(refs.clean_author(e.authors)), refs.base_year(e.year) if e.year else None))
+    the script reads, without the year that would make the sentence a claim ("As Ramos observed"):
+    [(entry, [(loc, sentence)])]. Only a reader can tell whether such a sentence cites the work. At the
+    start of a sentence the name needs a year too, so "Long sessions tire learners" is not taken for Long (2017)."""
+    names = by_name(unused)
     if not names:
         return []
     cites = {(c.loc, c.sentence): c.candidates for c in claims}
@@ -1276,6 +1318,9 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered, li
             src, how = resolve(entry, label, sources, manual, cache)
             ref = trim(entry.text, 160) if entry else "NO ENTRY WITH THIS YEAR" if differs else "NOT IN THE REFERENCE LIST"
             out.append("- **%s** → %s" % (label, ref))
+            if label in c.named:
+                out.append("  - Cited by the author's name and the year in the sentence, not in a citation: "
+                           "check that the sentence means this work.")
             if differs:
                 year_differs.setdefault(label, (differs, c.id))
                 out.append("  - **Year differs**: the reference list has %s.%s" % (differs, (
@@ -1334,8 +1379,9 @@ def write_evidence(claims, uncited, sources, problems, manual, top, numbered, li
         head += ["- %s" % trim(e.text, 160) for e in unused] + [""]
     if named:
         head += ["## In the reference list, and the author is named in the draft without a citation the script reads", "",
-                 "Not listed as never cited. Read each sentence: if it cites the reference (\"In a 2016 study, Ramos found\"), "
-                 "the reference is used; if it means someone else, the reference is never cited.", ""]
+                 "Not listed as never cited. Read each sentence: if it cites the reference (\"As Ramos observed in a study "
+                 "of three schools\"), the reference is used, though the sentence lacks the year; if it means someone else, "
+                 "the reference is never cited.", ""]
         for e, where in named:
             head.append("- %s" % trim(e.text, 160))
             head += ["  - %s: %s" % (loc, trim(sentence, 200)) for loc, sentence in where[:3]]

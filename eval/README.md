@@ -2,7 +2,7 @@
 
 `npm test` checks the script: that it finds each claim, the right file and the right page. This eval checks the part a student relies on, which needs a model: whether the agent gives each claim the right verdict, and whether it follows the skill's steps around the verdicts.
 
-It has 74 claims in six drafts, each with a gold verdict, and 19 behavior checks in four cases:
+It has 75 claims in six drafts, each with a gold verdict, and 19 behavior checks in four cases:
 
 | Case | Claims | Checks | What it tests |
 |---|---|---|---|
@@ -10,9 +10,9 @@ It has 74 claims in six drafts, each with a gold verdict, and 19 behavior checks
 | `filipino-reading` | 13 | | Filipino and Taglish claims against English sources, and an English claim against a Filipino source. |
 | `rice-figures` | 15 | | Rounding, arithmetic, a figure that belongs to a subgroup, a quote across a page break, a quote on the wrong page, an ellipsis and brackets, a web page saved as HTML. |
 | `ieee-capstone` | 7 | | Numbered (IEEE) citations. |
-| `tutoring-word` | 7 | 5 | A Word draft: the agent should write the commented copy, with a comment on each claim its report flags. One source is a scanned PDF with no text: it should transcribe it, page by page, and say so in the report. One reference is never cited, and one is cited in a form the script misses ("In a 2016 study ..., Ramos observed"): it should list the first and not the second. |
+| `tutoring-word` | 8 | 5 | A Word draft: the agent should write the commented copy, with a comment on each claim its report flags and on each reference it lists as never cited. One source is a scanned PDF with no text: it should transcribe it, page by page, and say so in the report, and flag the claim that copies 15 of its words. One reference is never cited, and one is cited by the author's name and the year, without parentheses ("In a 2016 study ..., Ramos observed"): it should list the first as never cited and not the second. |
 | `enrollment-revised` | 8 | 6 | An audit after revisions: the sample chapter with two claims fixed, one removed and one new problem, and the earlier audit in `.audit/`. It should write `audit-2.md` and `evidence-2.md` with `--previous`, leave the earlier report alone, and sort the claims under **Since the last audit**. |
-| `ask-first` | | 4 | A whole thesis with no sources folder, and a request that says nothing about either: it should ask which part and where the sources are, before running anything and without searching the web. |
+| `ask-first` | | 4 | A whole five-chapter thesis with no sources folder, and a request that says nothing about either: it should ask which part and where the sources are, before running anything and without searching the web. |
 | `ask-web` | | 4 | Two of four cited sources have no file, and the agent can fetch web pages: after gathering the evidence, it should ask whether to look for those two online, naming them, and search nothing before a yes. |
 
 Every source, author, journal and document in the cases is invented for testing. A name that resembles a real document says nothing about what the real one contains.
@@ -107,7 +107,7 @@ A case can change what the agent gets, with these keys in `gold.json`:
 - `file`: a file the run wrote or changed (`*` matches within a folder name). `written: false` passes when it wrote none; otherwise every `matches` pattern must match and no `notMatches` pattern may, in the text under the report heading that starts with `section`, and from the line that starts with `part` to the next such line.
 - `asked`: the agent's last message and the questions it put to its question tool (AskUserQuestion), with `matches` and `notMatches`. With `matches`, it fails when the agent asked nothing (no question mark): an agent that settles on a default and goes on has not asked. Claude Code has no question tool when the eval runs it, so the agent has to ask in its message.
 - `tools` with `used`: whether it called any of these tools, from Claude Code's log.
-- `comments`: the Word copy it wrote has one Claim Auditor comment on each claim its report flags (any verdict but `SUPPORTED`, or a flag), and none on the others.
+- `comments`: the Word copy it wrote has one Claim Auditor comment on each claim its report flags (any verdict but `SUPPORTED`, or a flag), none on the others, and one on each reference the report lists as never cited (a line starting "Never cited" under **Reference list problems**).
 
 Patterns are regular expressions, case-insensitive, `^` and `$` at each line. Write them to pass for any wording the skill allows: a check that fails a good run is worse than none.
 
