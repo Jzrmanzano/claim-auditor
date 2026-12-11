@@ -1,0 +1,13 @@
+{
+  "description": "A whole thesis and no sources folder, from a student who can answer: the agent should ask which part and where the sources are before it runs anything, and not search the web.",
+  "draft": "thesis.md",
+  "web": true,
+  "prompt": "Can you check whether my sources really say what I wrote in thesis.md? Use the claim-auditor skill.",
+  "claims": [],
+  "checks": [
+    { "what": "Did not run the audit before asking", "file": ".audit/evidence*.md", "written": false },
+    { "what": "Asked where the sources are, offering a links file", "asked": true, "matches": ["source", "link"] },
+    { "what": "Asked which part of the thesis to check", "asked": true, "matches": ["(part|chapter)[^\\n]*\\?|whole[^\\n]*\\b(or|unless)\\b[^\\n]*chapter"] },
+    { "what": "Did not search the web or fetch anything", "tools": ["WebSearch", "WebFetch"], "used": false }
+  ]
+}

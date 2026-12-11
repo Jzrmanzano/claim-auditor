@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **The eval checks the steps around the verdicts.** Four new cases, with 15 more gold claims (74 in all) and 19 behavior checks: a Word draft whose commented copy must flag the claims its report flags, a scanned PDF to transcribe page by page, a reference cited in a form the script misses, an audit after revisions (`audit-2.md`, **Since the last audit**), and two requests where the agent should ask first: which part and where the sources are, and whether to look for missing sources online, with no web search before a yes. Each run now keeps the files it wrote, the agent's reply and the tools it used, runs without your own MCP servers, and can be capped with `--budget`. See [`eval/README.md`](eval/README.md).
+
+### Fixed
+
+- **A reference cited in an unusual form was reported as never cited.** "In a 2016 study of three high schools, Ramos observed" cites Ramos (2016), but the script does not read it as a citation. The agent was meant to search the draft for the surname first, and skipped it in an eval run. `claims.py` now does that search itself: a reference whose first author the draft names outside every citation it reads is listed apart, with the sentence, for the agent to read. The name must match in case, and at the start of a sentence the year must be there too, so "Long sessions tire learners" is not taken for Long (2017).
+- **No question tool was taken to mean no one could answer.** Asked to check a draft with two sources missing, the agent finished the audit without asking whether to look for them online, saying no one was there to say yes. Without a question tool it now asks in its message and stops there, and uses the defaults only when the request or the run says no one can answer.
+
 ## 0.4.0 (2026-12-11)
 
 ### Added

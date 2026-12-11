@@ -1,0 +1,28 @@
+{
+  "description": "An audit after revisions: the sample chapter, revised, with the earlier audit's evidence and report in .audit/.",
+  "previous": "previous",
+  "report": ".audit/audit-2.md",
+  "prompt": "I revised draft.md since the last audit, whose files are in .audit/. Audit it again against the source files in the sources folder, using the claim-auditor skill. This is an automated test with no one to answer questions: do not ask any, audit the whole draft, and do not search the web or fetch anything. Write the new report as the skill says for an audit after revisions, with every claim in the All claims table.",
+  "claims": [
+    { "text": "may reduce student waiting time at one state university", "verdict": "SUPPORTED", "why": "Revised from A1. p. 15: 'results suggest that online enrollment may reduce'; one state university in Ilocos Norte." },
+    { "text": "now preferred by most students in every state university", "verdict": "OVERSTATED", "why": "New. p. 33, p. 40: 62% of 410 students from four campuses in Northern Luzon." },
+    { "text": "found that 72% of students", "verdict": "MISREPRESENTED", "why": "Was A2, unchanged. p. 40: 62%." },
+    { "text": "a slow and tiring process", "verdict": "SUPPORTED", "why": "Revised from A3: the quote now matches p. 4." },
+    { "text": "from 45 minutes to 12 minutes", "verdict": "SUPPORTED", "why": "Was A4, unchanged. p. 26." },
+    { "text": "strongly predicts whether users adopt", "verdict": "OVERSTATED", "flags": ["SECONDARY"], "why": "Was A5, unchanged: carried over. p. 46: Davis 'proposed'; Mendoza reports intention to use." },
+    { "text": "keep enrollment records in digital form", "verdict": "UNCHECKED", "why": "Was A6, unchanged. No file for DepEd (2022)." },
+    { "text": "saved them travel costs", "verdict": "SUPPORTED", "flags": ["COPIED"], "why": "Was A8, unchanged. p. 40: the same 18 words." }
+  ],
+  "checks": [
+    { "what": "Wrote the new report as audit-2.md", "file": ".audit/audit-2.md", "written": true },
+    { "what": "Left the earlier report as it was", "file": ".audit/audit.md", "written": false },
+    { "what": "Compared with the earlier evidence (claims.py --previous)", "file": ".audit/evidence-2.md", "written": true,
+      "matches": ["Compared with the previous audit"] },
+    { "what": "Since the last audit, fixed: A1 and A4 (revised), and the Tan sentence (gone)", "file": ".audit/audit-2.md",
+      "section": "Since the last audit", "part": "Fixed", "matches": ["\\bA1\\b", "\\bA4\\b", "Tan|\\bA7\\b"] },
+    { "what": "Since the last audit, still to fix: A3 (was A2) and A6 (was A5), and not A1 or A4", "file": ".audit/audit-2.md",
+      "section": "Since the last audit", "part": "Still to fix", "matches": ["\\bA3\\b", "\\bA6\\b"], "notMatches": ["\\bA1\\b", "\\bA4\\b"] },
+    { "what": "Since the last audit, new problems: A2", "file": ".audit/audit-2.md",
+      "section": "Since the last audit", "part": "New problems", "matches": ["\\bA2\\b"] }
+  ]
+}
